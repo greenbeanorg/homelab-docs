@@ -102,9 +102,12 @@ SOURCE=/mnt/tank/storage/important
 
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 
-restic unlock --remove-all 2>/dev/null || true
+restic unlock 2>/dev/null || true
 
-if restic backup --verbose --compression max "$SOURCE"; then
+if restic backup --verbose --compression max \
+     --exclude "$SOURCE/scratch" \
+     --exclude-if-present .nobackup \
+     "$SOURCE"; then
     log "backup OK"
 else
     log "FAILED: restic backup"
@@ -114,6 +117,12 @@ fi
 restic forget --prune --keep-daily 7 --keep-weekly 4 --keep-monthly 6
 log "done"
 ```
+
+**Exclusions (added 2026-12).** `$SOURCE/scratch` is excluded, and any
+directory containing an empty `.nobackup` file is skipped. `unlock` no
+longer uses `--remove-all`, so it can't delete a lock held by a job that's
+still running. Background in `RESTIC-KK1-DISK-FULL-2026-12.md`: a scratch
+directory inside `important` filled kk1's disk.
 
 Retention (`--keep-daily 7 --keep-weekly 4 --keep-monthly 6`) is deliberately
 lighter than the old swearengen script's config-backup policy
@@ -221,6 +230,8 @@ of this writing.
   this writing; may be a stale leftover from an earlier, unrelated backup
   approach. Not investigated yet; flagged here so it isn't lost track of.
 - **Cron output/alerting is not wired into the existing monitoring stack.**
+  This gap let a failed backup and a full kk1 disk go unnoticed in
+  December 2026 (see `RESTIC-KK1-DISK-FULL-2026-12.md`).
   TrueNAS cron jobs email output by default; whether that lands anywhere
   useful depends on whether system email is configured. No ntfy/Uptime Kuma
   hook exists yet for backup success/failure — the script's `log()`/`exit 1`
@@ -244,6 +255,7 @@ of this writing.
 | Password file     | `~/.config/restic/password` (chmod 600)               |
 | Cache dir         | `~/.cache/restic` (pool, not boot pool)               |
 | Retention         | 7 daily / 4 weekly / 6 monthly                        |
+| Exclusions        | `$SOURCE/scratch`, any dir with `.nobackup`           |
 | Scheduling        | TrueNAS Cron Job UI — live                            |
 | First backup      | 122.115 GiB scanned, 92.757 GiB stored, 6h11m         |
 | Incremental       | ~16s for a typical daily delta                        |
