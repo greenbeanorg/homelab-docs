@@ -49,6 +49,7 @@ it from nothing.
 | Doc | Covers |
 | --- | --- |
 | [RESTIC-BACKUP.md](RESTIC-BACKUP.md) | Restic off-site backup
+| [RESTIC-KK1-DISK-FULL-2026-12.md](RESTIC-KK1-DISK-FULL-2026-12.md) | **Resolved.** A temporary scratch directory inside the backup source filled the off-site repo host. Covers why the nightly job couldn't recover by itself (prune only runs after a successful backup), removing data from one snapshot with `restic rewrite`, reclaiming 93.5 GiB with a low-space `prune`, and the exclusion and lock-handling changes made afterwards
 | [NVME-HEALTH-CHECK.md](NVME-HEALTH-CHECK.md) | A script to briefly check the health of proxmox hosts nvme drives
 | [TRUENAS.md](TRUENAS.md) | 30 TB storage migration — mdadm RAID5 → TrueNAS SCALE / ZFS RAIDZ1, with PCIe SATA controller passthrough, pool and dataset design, and dual SMB/NFS shares under a unified identity |
 | [SMART-DOCTOR.md](SMART-DOCTOR.md) | Using smartmontools to establish a base health for the 4 x 10TB NAS drives.
