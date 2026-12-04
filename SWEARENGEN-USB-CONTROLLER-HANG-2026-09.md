@@ -2,6 +2,8 @@
 
 **Status: resolved.** Root-cause runbook for a full hypervisor hang on `swearengen` (i5-10600K/48GB, primary Proxmox host) traced to a wedged USB controller shared between the UPS and other USB peripherals. The permanent fix — moving the UPS off swearengen's USB entirely — is complete and documented in [UPS.md](UPS.md); this document covers the incident, root cause, and the mitigations (watchdog, AURA controller disable) that remain in place alongside it.
 
+> **Correction (2026-12-04):** §3.2 below claimed this host had a *hardware* watchdog via systemd's `RuntimeWatchdogSec`. It never did. systemd was holding the kernel **softdog**, which can't recover a hard lockup, and that locked PVE's own `watchdog-mux` out of the device at every boot. The setting has been removed. `swearengen` now uses the Intel iTCO hardware watchdog through `watchdog-mux`. See [PVE-HARDWARE-WATCHDOG.md](PVE-HARDWARE-WATCHDOG.md). The original §3.2 is kept below for the record.
+
 ---
 
 ## 1. Symptom
@@ -62,7 +64,24 @@ Verified with `lsusb -t` — port 013 now shows no driver bound at all.
 
 ⚠️ A `blacklist hid_asus` entry in `/etc/modprobe.d/` was also added defensively but has **no effect on its own** since that driver was never loaded in the first place — the udev `authorized=0` rule is what actually does the work.
 
-### 3.2 Hardware watchdog via systemd
+### 3.2 Watchdog — corrected 2026-12-04
+
+**What actually happened.** The systemd setting below didn't give `swearengen` a hardware watchdog. PVE blacklists hardware watchdog modules by default, so the only device was softdog. systemd grabbed it at boot, while its log line misleadingly said "hardware watchdog":
+
+```text
+systemd[1]: Using hardware watchdog 'Software Watchdog', version 0, device /dev/watchdog
+watchdog-mux[839]: watchdog open: Device or resource busy
+systemd[1]: watchdog-mux.service: Failed with result 'exit-code'.
+```
+
+`watchdog-mux` failed like this at every boot and every package-driven restart from Oct 31 to Dec 4. softdog is a kernel timer, so it would not have caught a repeat of this runbook's hang. The "confirmed `1min`" check only showed systemd's configured value, not what device it held or whether that device was hardware.
+
+**Current state.** Both lines were removed from `/etc/systemd/system.conf`, `WATCHDOG_MODULE=iTCO_wdt` was set in `/etc/default/pve-ha-manager`, and the host was rebooted on 2026-12-04. `watchdog-mux` now holds the Intel PCH TCO watchdog (`iTCO_wdt` v6, 10s timeout). Full procedure: [PVE-HARDWARE-WATCHDOG.md](PVE-HARDWARE-WATCHDOG.md).
+
+<details>
+<summary>Original §3.2 (superseded)</summary>
+
+#### Hardware watchdog via systemd (original)
 No standalone `watchdog` package — installing it wants to remove `proxmox-ve`, `pve-manager`, `qemu-server`, `pve-container`, and `pve-ha-manager` to resolve a `/dev/watchdog` ownership conflict with `pve-ha-manager`'s `watchdog-mux`. **Do not force this** (`touch /please-remove-proxmox-ve`) — it strips the Proxmox management stack.
 
 Used systemd's built-in watchdog support instead, since HA is not in use on this host:
@@ -77,12 +96,14 @@ Effect: systemd pets `/dev/watchdog` roughly every 20s; if it stops for 60s (ful
 
 ⚠️ `RuntimeWatchdogUSec` reflects the new value immediately after `daemon-reexec` (confirmed `1min`), but the **hardware chip's own timeout** (`/sys/class/watchdog/watchdog0/timeout`) does not update until an actual reboot — `daemon-reexec` is not sufficient. Verify both agree after the next real reboot.
 
+</details>
+
 ---
 
 ## 4. Outstanding / Follow-up
 
 - [x] **Migrate UPS off local USB entirely** — done. UPS moved to a found Raspberry Pi 2B (v1.1, BCM2836) running as NUT primary; `swearengen` cut over to `MODE=netclient`. Full topology, `DEADTIME`/`NOTIFYFLAG` tuning, and a passing reboot test are documented in [UPS.md](UPS.md). This was the actual fix for the controller-sharing root cause — watchdog and the AURA fix below were mitigations pending this.
-- [ ] Reboot `swearengen` (next natural opportunity, now unrelated to the UPS work) and confirm `systemctl show -p RuntimeWatchdogUSec` and `cat /sys/class/watchdog/watchdog0/timeout` agree (~60s / 1min)
+- [x] ~~Reboot `swearengen` and confirm `RuntimeWatchdogUSec` matches the hardware timeout~~ — superseded 2026-12-04: the systemd watchdog was removed and replaced with iTCO via `watchdog-mux` (see §3.2 correction); verified after reboot with `journalctl -b -u watchdog-mux`
 - [ ] Watch for recurrence of any *other* USB oddities now that the UPS and AURA controller are both off swearengen's onboard xHCI — the controller itself was never replaced, just relieved of its two least-trustworthy peripherals
 - [ ] If a PCIe USB expansion card is ever added, it's no longer urgent — the UPS's move to `pi2b` already solves the isolation problem this would have addressed
 
@@ -91,7 +112,7 @@ Effect: systemd pets `/dev/watchdog` roughly every 20s; if it stops for 60s (ful
 ## 5. Known Limitations
 
 - This board has exactly one physical USB controller — any USB device attached to it (UPS, RGB controllers, keyboards, etc.) shares fate with all others until the Pi migration is done.
-- The systemd watchdog masks a repeat of this exact failure (auto-reboot instead of a dead box) but does not prevent the underlying wedge — VMs will still go down uncleanly if it fires.
+- The hardware watchdog (iTCO, since 2026-12-04) masks a repeat of this exact failure (auto-reboot instead of a dead box) but does not prevent the underlying wedge — VMs will still go down uncleanly if it fires. Before 2026-12-04 this line claimed the same for the systemd watchdog, which was only softdog and would not have.
 - Root cause is diagnosed by elimination and log-silence correlation, not by a definitive stack trace — netconsole to a second host is not yet in place, so a genuinely inexplicable future hang would still leave a blind spot. Worth adding if this recurs.
 
 ---
@@ -108,8 +129,8 @@ Effect: systemd pets `/dev/watchdog` roughly every 20s; if it stops for 60s (ful
 | USB topology | `lsusb -t` |
 | USB kernel events | `dmesg \| grep -iE 'usb\|xhci'` |
 | UPS status | `upsc <ups_name>@localhost` |
-| Watchdog config (systemd side) | `systemctl show -p RuntimeWatchdogUSec` |
-| Watchdog config (hardware side) | `cat /sys/class/watchdog/watchdog0/timeout` |
+| Watchdog driver in use | `journalctl -b -u watchdog-mux --no-pager` |
+| Watchdog device identity / holder | `wdctl` / `fuser -v /dev/watchdog*` |
 | Force udev re-eval without reboot | `udevadm trigger --subsystem-match=usb` |
 
 ---
