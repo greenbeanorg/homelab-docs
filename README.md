@@ -34,6 +34,7 @@ it from nothing.
 ### Monitoring
 | Doc | Covers |
 | --- | --- |
+| [MONITORING.md](MONITORING.md) | Prometheus/Alertmanager/Grafana fleet monitoring, SERVERS→MGMT segmentation, Watchdog dead-man's switch |
 | [UPTIME-KUMA.md](UPTIME-KUMA.md) | Declarative availability monitoring — monitors defined in YAML and reconciled into Uptime Kuma by a Python script, so the monitor set is version-controlled rather than click-configured |
 
 ### Networking
