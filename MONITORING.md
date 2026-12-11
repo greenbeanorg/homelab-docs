@@ -314,7 +314,7 @@ nc -zv -w3 10.79.10.5 22                                     # from adams: must 
 | UPSOnBattery | `network_ups_tools_ups_status{flag="OB"} == 1` | 1m | critical |
 | UPSBatteryLow | charge < 50 % | 2m | critical |
 | CertExpiringSoon | public cert < 14 days | 1h | warning |
-| DiskWillFillIn7d | `predict_linear(avail[2d], 7d) < 0` | 2h | warning |
+| DiskWillFillIn7d | `predict_linear(avail[2d], 7d) < 0` and < 25 % free | 2h | warning |
 | ResticBackupStale | `time() - restic_job_last_success_timestamp_seconds{task="backup"} > 26h` | 10m | critical |
 | ResticCheckStale | same for `task="check"`, > 8 days | 1h | warning |
 | ResticBackupMetricsMissing | `absent(...{task="backup"})` | 26h | critical |
@@ -333,6 +333,14 @@ absence; degraded pool):
 ```bash
 docker compose exec prometheus promtool test rules /etc/prometheus/tests/backups_test.yml
 ```
+
+**Disk rule guards.** All three disk rules skip Skep guest datasets — any mountpoint
+`…/skep/<kind>/<uuid>` (jails, templates, VMs), which Skep creates, destroys and quota-limits;
+the pool and `/zroot/skep/<kind>` themselves stay covered. The two trend rules also require the
+filesystem to exist *now* (`and node_filesystem_avail_bytes{…}`), and the 7-day rule only warns
+below 25 % free. Covered by `prometheus/tests/disk_test.yml` (slow fill on a full disk fires;
+same rate on an empty disk, a removed filesystem and a Skep guest stay quiet; a control proves
+the Skep test isn't vacuous).
 
 **Disk rules on ZFS and on kk1.** Every ZFS dataset reports the pool's free space as its own,
 so a filling `tank` fires `DiskSpaceLow` once per dataset — Alertmanager groups by
@@ -478,6 +486,14 @@ The rule without a label filter (`ResticJobFailed`) worked; the ones selecting `
 — including the most important, `ResticBackupStale` — silently matched nothing. Renamed to
 `task`. The failure test caught it; the unit tests could not, because they feed synthetic series
 that never pass through a scrape.
+
+**`predict_linear` keeps judging filesystems that no longer exist.** The first night,
+`DiskWillFillIn7d` fired for a Skep jail dataset on `langrishe`: it filled from empty in minutes
+when the jail was created (−225 GiB/day over its short life) and was destroyed soon after. A
+range vector (`[2d]`) still contains a vanished series' old samples, so the alert would have kept
+firing on a dataset that was gone for up to two days. Fix: `and node_filesystem_avail_bytes{…}`
+(only series with a current sample), plus excluding Skep guest datasets and a 25 %-free guard on
+the 7-day rule.
 
 **ntfy on Android needs instant delivery.** Pushes arrived only on unlock: Adaptive Battery had
 demoted the rarely-opened app, and Firebase delivery was deferred by Doze. Fix: battery
