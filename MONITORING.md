@@ -102,7 +102,7 @@ docker compose up -d
 
 ## 4. What is scraped
 
-### 4.1 node_exporter — 15 hosts
+### 4.1 node_exporter — 16 hosts
 
 Targets are in `prometheus/targets/node.yml` (file service discovery — edits apply without a
 reload). Each target sets `instance` to the hostname so dashboards and alerts read cleanly.
@@ -117,6 +117,7 @@ reload). Each target sets `instance` to the hostname so dashboards and alerts re
 | smith, langrishe, star, blazanov | 10.79.20.81–.84 | FreeBSD 15.1 | Ansible → `pkg` |
 | utter | 10.79.10.15 | OpenBSD | Ansible → `pkg_add` |
 | opnsense | 10.79.10.1 | OPNsense 26.7 | `os-node_exporter` plugin |
+| truenas | 10.79.20.20 | TrueNAS SCALE 25.10.7 | Custom app (`prom/node-exporter:v1.11.0`), see §4.5 |
 
 **Version pinning.** Linux hosts get one upstream release (`ne_version` in `site.yml`,
 currently 1.11.0 to match the FreeBSD/OPNsense packages) unpacked to
@@ -171,7 +172,7 @@ voltages. Without it the runtime panel shows *No data* even though `upsc` report
 |---|---|---|
 | `blackbox_http` | `http_2xx` | `https://tasks.greenbean.org` (public, cert expiry), Plex `/identity`, Home Assistant, Uptime Kuma |
 | `blackbox_http_selfsigned` | `http_2xx_insecure` | Skep UI/API on smith, langrishe, star, blazanov `:8443` |
-| `blackbox_icmp` | `icmp` | CRS310, EAP610, SG108E, TrueNAS, nuttal (things without an exporter) |
+| `blackbox_icmp` | `icmp` | CRS310, EAP610, SG108E, nuttal (things without an exporter) |
 | `blackbox_dns` | `dns_local` | Both Pi-holes, querying `swearengen.greenbean.org` and checking the answer is `10.79.10.5` |
 
 - Blackbox runs as `nobody`; the compose file sets `net.ipv4.ping_group_range` so ICMP works
@@ -181,6 +182,88 @@ voltages. Without it the runtime panel shows *No data* even though `upsc` report
   chain (DNS → kk1 → WireGuard → k3s ingress). A commented-out `blackbox_http_tasks_internal`
   job hits the ingress directly with the right `Host`/SNI so a failure can be split into
   "edge/tunnel" vs "k3s" once the ingress IP is filled in.
+
+### 4.5 TrueNAS and restic backups
+
+**Why.** On 2026-12-03 the nightly restic backup failed with `kk1`'s disk full and nothing
+alerted (see `RESTIC-KK1-DISK-FULL-2026-12`). The backup scripts only printed to stdout, TrueNAS
+runs cron jobs with output sent to `/dev/null`, and there is no outgoing mail — so a failed
+backup, a failed check, or a job that never ran was silent.
+
+**node_exporter on TrueNAS.** TrueNAS SCALE 25.10 runs apps on Docker, so the exporter is a
+Custom App (Apps → Discover → ⋮ → Install via YAML); nothing is installed on the host OS.
+
+```yaml
+services:
+  node-exporter:
+    image: prom/node-exporter:v1.11.0        # pinned to the fleet version
+    restart: unless-stopped
+    network_mode: host                       # listens on 10.79.20.20:9100
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+|mnt/\.ix-apps/.+)($|/)
+    volumes:
+      - /:/host:ro,rslave
+      - /mnt/tank/storage/aba/metrics:/textfile:ro
+```
+
+- The host filesystem and the textfile directory are both mounted read-only.
+- The ZFS collector exposes `node_zfs_zpool_state{zpool, state}` for `tank` and `boot-pool`.
+- `adams` and TrueNAS are both on VLAN 20; no firewall rule is involved (verified: 9100 *refused*
+  before the app existed, i.e. reachable).
+
+**Restic jobs** (TrueNAS cron, user `aba`):
+
+| Cron job | Script | Schedule |
+|---|---|---|
+| 1 | `/mnt/tank/storage/aba/scripts/restic_backup.sh` (backup, then `forget --prune`) | daily 00:00 |
+| 2 | `/mnt/tank/storage/aba/scripts/restic_check.sh` (`check --read-data`) | Sunday 03:00 |
+
+Repository: SFTP to `kk1` over WireGuard (10.99.0.1).
+
+Both scripts source `restic_metrics.sh`, which:
+
+- copies all output, restic's own included, to `/mnt/tank/storage/aba/logs/restic_<task>-YYYY-MM-DD.log`
+  (still printed to stdout as before; logs older than 60 days are deleted);
+- on exit, from an `EXIT` trap so every exit path is covered, writes
+  `/mnt/tank/storage/aba/metrics/restic_<task>.prom` atomically — a hidden temp file in the same
+  directory, then `mv` (rename is atomic; the textfile collector only reads `*.prom`). It uses
+  `umask 022` rather than `chmod`, which the dataset's restricted NFSv4 ACL can refuse.
+
+| Metric | Meaning |
+|---|---|
+| `restic_job_last_run_timestamp_seconds{task}` | Last finish time, success or not |
+| `restic_job_last_success_timestamp_seconds{task}` | Last finish with exit code 0 (kept across failed runs) |
+| `restic_job_last_exit_code{task}` | Exit code of the last run |
+| `restic_job_last_duration_seconds{task}` | Wall-clock duration of the last run |
+| `restic_prune_last_exit_code` | Exit code of the last `restic forget --prune` |
+
+`task` is `backup` or `check`. The script changes are additive only: the backup, unlock,
+exit-on-failure and prune commands and the scripts' exit codes are unchanged (dated `.bak-2026-12-11`
+copies kept next to the originals).
+
+**Prune behaviour (reported, not changed).** Prune only runs after a successful backup — the
+failure branch exits first. But the script has `set -uo pipefail` without `-e`, and prune is not
+the last command, so a failed prune still ends the script with exit 0. It is now recorded as
+`restic_prune_last_exit_code` and alerted on (`ResticPruneFailed`).
+
+**Restore test (2026-12-10).** Read-only against the repository (`--no-lock` writes no lock file):
+
+```bash
+F=/mnt/tank/storage/important/Hohenwald            # 59 MB, unchanged since the snapshot
+( source /mnt/tank/storage/aba/scripts/restic.env
+  restic restore latest --no-lock --target /mnt/tank/storage/aba/restore-test --include "$F" )
+diff -r "$F" "/mnt/tank/storage/aba/restore-test$F" && echo "RESTORE TEST PASSED: identical"
+rm -r /mnt/tank/storage/aba/restore-test
+```
+
+Result: 58.684 MiB restored from snapshot `d125ad49` in 2 s, `diff -r` identical. `du` showed
+16M for the copy versus 59M for the source — on-disk size after ZFS compression on the target
+dataset, not missing data (`du --apparent-size` compares logical size). Pick a folder with no
+changes since the snapshot (`find "$F" -newermt '<snapshot time>' | wc -l` = 0) or the diff will
+report legitimate differences.
 
 ---
 
@@ -231,7 +314,37 @@ nc -zv -w3 10.79.10.5 22                                     # from adams: must 
 | UPSOnBattery | `network_ups_tools_ups_status{flag="OB"} == 1` | 1m | critical |
 | UPSBatteryLow | charge < 50 % | 2m | critical |
 | CertExpiringSoon | public cert < 14 days | 1h | warning |
+| DiskWillFillIn7d | `predict_linear(avail[2d], 7d) < 0` | 2h | warning |
+| ResticBackupStale | `time() - restic_job_last_success_timestamp_seconds{task="backup"} > 26h` | 10m | critical |
+| ResticCheckStale | same for `task="check"`, > 8 days | 1h | warning |
+| ResticBackupMetricsMissing | `absent(...{task="backup"})` | 26h | critical |
+| ResticCheckMetricsMissing | `absent(...{task="check"})` | 8d | warning |
+| ResticJobFailed | `restic_job_last_exit_code != 0` | 1m | critical |
+| ResticPruneFailed | `restic_prune_last_exit_code != 0` | 1m | warning |
+| ZfsPoolNotOnline | `node_zfs_zpool_state{state="online"} == 0` | 1m | critical |
 | Watchdog | `vector(1)` — always firing | — | none |
+
+The restic alerts are **age-based**: they fire whether a job failed, hung, or never started.
+`ResticJobFailed` adds an immediate signal the morning after a failure; the "missing" rules use
+the same windows so they do not fire before a job's first run. Rule logic is covered by
+`prometheus/tests/backups_test.yml` (healthy series stays quiet; stale at 26 h / 8 d; failure;
+absence; degraded pool):
+
+```bash
+docker compose exec prometheus promtool test rules /etc/prometheus/tests/backups_test.yml
+```
+
+**Disk rules on ZFS and on kk1.** Every ZFS dataset reports the pool's free space as its own,
+so a filling `tank` fires `DiskSpaceLow` once per dataset — Alertmanager groups by
+`alertname, instance`, so it arrives as one notification. `kk1` (194 GB root, 51 % used on
+2026-12-10) trips `DiskSpaceLow` at about 165 GB used; `DiskWillFillIn7d` is the earlier warning
+for a slow fill like the one that broke the backup on 2026-12-03.
+
+**Tested 2026-12-10.** The real `restic_backup.sh` was run with a fake `restic` first in `PATH`
+that always exits 1 (the real binary, the repository, unlock and prune were never touched):
+`ResticJobFailed` reached the phone in ~2 min and `ResticBackupStale` after its 10-minute `for`.
+The scheduled 00:00 run on 2026-12-11 succeeded (exit 0, 129 s, prune exit 0), and both alerts
+resolved on their own — proving the cron path writes metrics end to end.
 
 ### 6.2 Routing (`alertmanager/alertmanager.yml`)
 
@@ -284,7 +397,8 @@ The JSON is generated by `grafana/gen-homelab-overview.py` (needs `pyfiglet` for
 
 Sections, top to bottom: ANSI banner → at-a-glance tiles (hosts, targets down, alerts firing
 excluding Watchdog, probes failing, guests running, UPS power/battery/runtime) → WAN
-throughput, UPS load, UPS input voltage → host table (OS, status, CPU/memory/root-disk LCD
+throughput, UPS load, UPS input voltage → backups & storage tiles (time since last successful
+backup and check, backup duration, prune result, `tank` pool state, `kk1` disk) → host table (OS, status, CPU/memory/root-disk LCD
 gauges, load, uptime; host name links to Node Exporter Full) → Proxmox guests table →
 Proxmox storage bars → 30-day disk-fill forecast → per-host CPU strip → probe timeline,
 public cert expiry, per-Pi-hole DNS latency.
@@ -297,6 +411,9 @@ Design choices:
 - Stat tiles colour the *value*, not the background — calm when healthy, still red when not.
 - Per-host CPU is a state timeline (one row per host, colour = load) instead of a 15-line chart.
 - Memory uses `MemAvailable/MemTotal` on Linux with a `free+inactive/size` fallback for the BSDs.
+- Grafana colours "No data" with a tile's base threshold colour, so an absent metric on a
+  green-based tile looked healthy. Those tiles query `(...) or vector(-1)` and map `-1` to grey
+  text ("not run yet" / "no data").
 - Tables can't auto-size in Grafana; heights come from `HOST_ROWS` / `GUEST_ROWS` in the
   generator (sized with headroom). Bump them when the fleet grows past the headroom.
 - `GF_PANELS_DISABLE_SANITIZE_HTML=true` lets the banner's inline colours render. Acceptable
@@ -354,6 +471,14 @@ pre-run `pkg update`, when a host's catalogue is stale.
 **`--check` can't create the directory a later task unpacks into.** The release-directory task
 is marked `check_mode: false` so dry runs get all the way through.
 
+**Never export a `job` (or `instance`) label from your own metrics.** The first version of the
+restic metrics used `{job="backup"}`. Prometheus sets `job` on every scrape (`job="node"` here)
+and, with the default `honor_labels: false`, renames a clashing exposed label to `exported_job`.
+The rule without a label filter (`ResticJobFailed`) worked; the ones selecting `{job="backup"}`
+— including the most important, `ResticBackupStale` — silently matched nothing. Renamed to
+`task`. The failure test caught it; the unit tests could not, because they feed synthetic series
+that never pass through a scrape.
+
 **ntfy on Android needs instant delivery.** Pushes arrived only on unlock: Adaptive Battery had
 demoted the rarely-opened app, and Firebase delivery was deferred by Doze. Fix: battery
 *Unrestricted* plus the topic's *Instant delivery in doze mode* (persistent connection).
@@ -368,7 +493,15 @@ demoted the rarely-opened app, and Firebase delivery was deferred by Doze. Fix: 
 - **Kuma's dead-man's switch** moves from the XU4 to the ODROID-C5 once the C5 is installed in
   the office for UPS/NUT duty, so it no longer shares a switch with `swearengen`.
 - Rotate the `greenbeanorg-kuma-reachable` check UUID.
-- Not scraped yet: TrueNAS (ICMP only — no native node_exporter on SCALE), the k3s VMs on
-  `garrett`, `hearst` (often stopped), `nuttal`/HAOS.
+- Not scraped yet: the k3s VMs on `garrett`, `hearst` (often stopped), `nuttal`/HAOS.
+- TrueNAS: `tank/storage/aba`, `tank/storage/data` and `tank/storage/important` report
+  `node_filesystem_device_error` (permission denied — their NFSv4 ACLs block the exporter's
+  unprivileged user). No alert is affected: they share pool space that `/mnt/tank` reports.
+  Fixing it would mean running the exporter as root; not worth it for duplicate numbers.
+- Restic: the restore test is manual (one run, 2026-12-10). A scheduled monthly restore with its
+  own success metric and staleness alert would follow the same pattern.
+- Restic: a backup that "succeeds" but backs up nothing (wrong source path, everything excluded)
+  is not detected; a snapshot size/file-count metric would cover it.
+- TrueNAS node_exporter is outside Ansible: version bumps are a YAML edit in the TrueNAS app.
 - `DNS_Servers` and `pihole_servers` aliases are duplicates; consolidate onto one.
 - The zombie site is deliberately out of scope — it gets its own monitoring stack (planned).
