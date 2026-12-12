@@ -1,7 +1,7 @@
 # Nested vSphere 8 Lab — ESXi and vCenter on Proxmox
 
-**Status:** COMPLETE — Steps 1–15 built and verified 2026-10-16 → 2026-10-20: install, vCenter, vDS, templates, VMware → Proxmox migration, NFS shared datastore, shared-storage vMotion and a vSphere HA host-failure test. The nested CPU-model fix and cluster EVC were tested and **don't work nested** (§8.10, §8.11). What's still open is in [§12](#12-still-ahead).
-**Built:** 2026-10-16 (first attempt) · 2026-10-17 → 2026-10-18 · 2026-10-20 (shared storage, HA, CPU/EVC tests)
+**Status:** COMPLETE, TORN DOWN 2026-10-24 — Steps 1–15 built and verified 2026-10-16 → 2026-10-20: install, vCenter, vDS, templates, VMware → Proxmox migration, NFS shared datastore, shared-storage vMotion and a vSphere HA host-failure test. The nested CPU-model fix and cluster EVC were tested and **don't work nested** (§8.10, §8.11). The lab was removed on 2026-10-24 ([§12](#12-not-tested-before-teardown)): none of the lab VMs below exist any more, and the rest of this document is the record of the build as it ran. What wasn't tested before teardown is listed in the same section.
+**Built:** 2026-10-16 (first attempt) · 2026-10-17 → 2026-10-18 · 2026-10-20 (shared storage, HA, CPU/EVC tests) · torn down 2026-10-24
 **Hosts:** `esxi01` (VM 960, swearengen), `esxi02` (VM 961, garrett), `vcsa01` (VCSA Tiny on `esxi01`), `nfs01` (VM 962 on wu, lab NFS server), `dority` as the automation workstation
 **Stack:** ESXi 8.0.2 (build 22380479), vCenter Server Appliance 8.0.2 (build 22617221), `govc` (govmomi), Alpine Linux 3.24 test guests, Rocky Linux 9.8 NFS server
 **Licensing:** evaluation mode only — no license keys applied (60-day full-feature evaluation)
@@ -81,7 +81,7 @@ VM.
 | `esxi01` | `10.79.60.11` — VM 960 on swearengen |
 | `esxi02` | `10.79.60.12` — VM 961 on garrett |
 | `nfs01` | `10.79.60.15` — VM 962 on wu, `nfs01.greenbean.org` |
-| `testvm01` / `testvm02` | `10.79.60.20` / `10.79.60.21` (static) — now Proxmox VMs 970 / 971 on garrett (stopped); ESXi originals powered off as rollback |
+| `testvm01` / `testvm02` | `10.79.60.20` / `10.79.60.21` (static) — migrated to Proxmox as VMs 970 / 971 on garrett (§8.5); ESXi originals kept powered off as rollback until teardown |
 | `testvm04` | `10.79.60.22` — clone on `nfs-lab01`, used for vMotion / HA / CPU tests |
 | DNS / NTP | Pi-holes `10.79.10.250`, `10.79.10.249` (A + PTR for vcsa01, esxi01, esxi02, nfs01) · NTP `10.79.60.1` |
 | Inventory | `greenbean-dc` → `lab-cluster` (HA on) → `esxi01`, `esxi02`; folders `infra`, `templates` |
@@ -1154,64 +1154,55 @@ or sshd — the vSphere counterpart of `qm guest exec`.
 
 ---
 
-## 12. Still ahead
+## 12. Not tested before teardown
+
+The lab was torn down on 2026-10-24 with the items below untested. They are the
+limits of what this runbook demonstrates, not work in progress.
 
 - **Real isolation and partition tests.** The HA test covered a dead host. Cutting
   esxi02's management network while it stays up (isolation response, datastore
-  heartbeats still running) hasn't been tested.
+  heartbeats still running) wasn't tested.
 - **A second, independent NFS server** for a meaningful second heartbeat datastore,
   and a test of losing `nfs01` (APD handling via VM Component Protection).
-- **NFS lock timers** — read `/NFS/Lock*` and test whether restart time follows them.
-- **Template refresh:** add `open-vm-tools-vix` and dority's root key to
-  `tpl-alpine-3.24`, and move it to `nfs-lab01` so it survives an `esxi02` outage.
+- **NFS lock timers** — the `/NFS/Lock*` values weren't read, so whether restart
+  time follows them is untested.
+- **Template refresh:** `open-vm-tools-vix` and dority's root key were never added
+  to `tpl-alpine-3.24`, and it was never moved to `nfs-lab01`.
 - **Content Library** for the template; a **guest customization spec** or cloud-init
   to replace the manual re-IP.
 - **vLCM** image-based host management — likely limited to an imported offline
   bundle, since Broadcom's online depot needs an entitlement-bound download token.
-- **Dedicated vMotion and storage networks** if a second lab VLAN is ever added end
-  to end.
+- **Dedicated vMotion and storage networks** — everything shared one lab VLAN.
 - **Live import** (`qm import … --live-import 1`) to compare downtime against the
   cold migration in §8.5.
-- **Decommission the ESXi originals** of `testvm01`/`testvm02` once the Proxmox
-  copies have run for a while.
-- **Pi-hole PTR for nfs01** returns the short name `nfs01.`; re-enter as the FQDN
-  to match the other records.
-- **Teardown** before the evaluation expires — checklist below.
 
-### Teardown checklist
+### Teardown — 2026-10-24
 
-vSphere side (while vCenter is up, if anything is to be kept):
+Removed on 2026-10-24, four days after the last tests and well inside the 60-day
+evaluation. The nested ESXi hosts were destroyed from Proxmox, which took vCenter,
+the cluster and every nested guest with them.
 
-- [ ] Power off `testvm04`; `govc vm.destroy testvm04`
-- [ ] Disable HA on `lab-cluster`; `govc datastore.remove -ds nfs-lab01 esxi01.greenbean.org esxi02.greenbean.org`
+| Where | Removed | Verified by |
+|---|---|---|
+| swearengen | VM 960 (`esxi01`, with `vcsa01` on its local datastore) | `qm destroy` removed `vm-960-disk-0`, `-1` and `-2` |
+| garrett | VMs 961 (`esxi02`), 970 and 971 (the migrated `testvm01` / `testvm02`) | three `qmdestroy` tasks `OK` at 10:49 UTC; gone from `qm list`; no `vm-96x` / `vm-97x` volumes in `lvs` |
+| wu | VM 962 (`nfs01`), the Rocky GenericCloud image and its `.CHECKSUM`, `/root/dority-aba.pub` | `qm destroy` removed the cloud-init volume and both disks; no `vm-96x` volumes in `lvs` |
+| swearengen, garrett | the `esxi-nested` custom CPU model | `grep -l custom-esxi-nested /etc/pve/qemu-server/*.conf` printed nothing on garrett first |
+| dority | `known_hosts` entries for the lab hosts | `ssh-keygen -R` |
 
-Proxmox side:
-
-- [ ] swearengen: `qm stop 960 && qm destroy 960 --purge`
-- [ ] garrett: `qm stop 961 && qm destroy 961 --purge`; VMs 970/971 (`qm destroy … --purge`)
-- [ ] Both: restore `cpu-models.conf` from `/root/cpu-models.conf.bak-2026-10-20`, or
-      remove the `esxi-nested` model if nothing else uses it
-- [ ] Both: VCSA / ESXi / Alpine ISOs under `/var/lib/vz/template/iso`
-
-Lab NFS server (wu):
-
-- [ ] `qm stop 962 && qm destroy 962 --purge` — removing the thin LVs returns the
-      space to wu's pool immediately; confirm with `lvs` (Data% drops)
-- [ ] Remove the Rocky GenericCloud image and `.CHECKSUM` from `/var/lib/vz/template/`
-- [ ] Remove `/root/dority-aba.pub`
-
-DNS and workstation:
-
-- [ ] Pi-hole A + PTR (both Pi-holes): `vcsa01`, `esxi01`, `esxi02`, `nfs01`
-- [ ] dority: `~/.govc-lab`; `~/.ssh/id_ecdsa_esxi*` and the ESXi block in
-      `~/.ssh/config`; `known_hosts` entries for `.10–.12`, `.15`, `.22`
-      (`ssh-keygen -R`)
-- [ ] swearengen: remove garrett's root key from `/root/.ssh/authorized_keys` if it
-      isn't wanted beyond the lab (`sed -i '/root@garrett/d' /root/.ssh/authorized_keys`)
+```bash
+qm config 960 | grep -E '^name|^cpu'                             # confirm what is about to go
+qm stop 960 && qm destroy 960 --purge --destroy-unreferenced-disks 1
+lvs | grep -E 'vm-96[0-2]|vm-97[01]'                             # prints nothing when clean
+grep -l custom-esxi-nested /etc/pve/qemu-server/*.conf           # prints nothing before removing the CPU model
+grep -hE 'qmdestroy:(961|970|971):' /var/log/pve/tasks/index*    # the record, after the fact
+```
 
 ---
 
 ## Known limitations
+
+These describe the lab as it ran, before the 2026-10-24 teardown.
 
 - **Nested, not hardware.** Performance numbers mean nothing; CPU features differ
   from bare metal. Nested guests need `noxsave` (§9.3), and EVC is unavailable
@@ -1229,12 +1220,15 @@ DNS and workstation:
   guardrails.
 - **RAM is the ceiling** — swearengen ~5.5 GiB free with VCSA running; garrett runs
   esxi02 at 10 GB with other lab VMs stopped.
-- **Evaluation licensing** — hosts disconnect from vCenter when it expires.
+- **Evaluation licensing** — hosts would have disconnected from vCenter at expiry; the
+  lab was torn down first.
 - **Self-signed certificates**, and host thumbprints accepted with `-noverify`.
 
 ---
 
 ## Quick reference
+
+Commands as used while the lab existed.
 
 | | |
 |---|---|
