@@ -114,7 +114,7 @@ reload). Each target sets `instance` to the hostname so dashboards and alerts re
 | adams | 10.79.20.112 | Debian | `apt install prometheus-node-exporter` |
 | pi2b | 10.79.20.101 | Raspberry Pi OS armv7 | Ansible |
 | kk1 | 10.99.0.1 (WireGuard) | Ubuntu arm64 (OCI) | Ansible |
-| smith, langrishe, star, blazanov | 10.79.20.81–.84 | FreeBSD 15.1 | Ansible → `pkg` |
+| smith, langrishe, star, blazanov | 10.79.20.81–.84 | FreeBSD 15.1 (`role: skep`, not paged — §6.2) | Ansible → `pkg` |
 | utter | 10.79.10.15 | OpenBSD | Ansible → `pkg_add` |
 | opnsense | 10.79.10.1 | OPNsense 26.7 | `os-node_exporter` plugin |
 | truenas | 10.79.20.20 | TrueNAS SCALE 25.10.7 | Custom app (`prom/node-exporter:v1.11.0`), see §4.5 |
@@ -171,7 +171,7 @@ voltages. Without it the runtime panel shows *No data* even though `upsc` report
 | Job | Module | Targets |
 |---|---|---|
 | `blackbox_http` | `http_2xx` | `https://tasks.greenbean.org` (public, cert expiry), Plex `/identity`, Home Assistant, Uptime Kuma |
-| `blackbox_http_selfsigned` | `http_2xx_insecure` | Skep UI/API on smith, langrishe, star, blazanov `:8443` |
+| `blackbox_http_selfsigned` | `http_2xx_insecure` | Skep UI/API on smith, langrishe, star, blazanov `:8443` (labelled `role: skep`, not paged — §6.2) |
 | `blackbox_icmp` | `icmp` | CRS310, EAP610, SG108E, nuttal (things without an exporter) |
 | `blackbox_dns` | `dns_local` | Both Pi-holes, querying `swearengen.greenbean.org` and checking the answer is `10.79.10.5` |
 
@@ -360,6 +360,19 @@ resolved on their own — proving the cron path writes metrics end to end.
   `group_interval 5m`, `repeat_interval 4h` (a still-firing alert re-notifies every 4 hours).
 - **Inhibition:** a `TargetDown` suppresses `ProbeFailed` for the same instance — one page per
   broken box, not one per probe.
+- **Skep lab nodes are never delivered.** smith, langrishe, star and blazanov are powered off
+  for days at a time, so the first route sends `role="skep"` to `"null"` — a receiver with no
+  integrations. They keep their dashboard rows, metrics and alert state; nothing reaches the
+  phone. The node targets carry `role: skep` in `targets/node.yml`; the `:8443` probes get it
+  from the `blackbox_http_selfsigned` job's static labels. Done in config rather than with a
+  long silence so it is versioned and survives an Alertmanager rebuild. Verify:
+
+  ```bash
+  docker compose exec alertmanager amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml role=skep alertname=TargetDown      # null
+  docker compose exec alertmanager amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml alertname=TargetDown instance=truenas  # ntfy
+  ```
+
+  To make a Skep node page again, remove the route or give that node a different `role`.
 - **Watchdog** routes only to `healthchecks` (webhook `url_file` → healthchecks.io) with
   `repeat_interval 1m`. It never reaches ntfy.
 
@@ -394,6 +407,9 @@ docker compose exec alertmanager amtool silence expire <ID> [<ID>...] $AM
 ```
 
 A silence matching only `alertname` mutes every instance of that alert, real outages included.
+Silences live in Alertmanager's state, not in git: use them for maintenance windows, and a route
+(as for Skep, §6.2) for anything permanent. A blackbox alert's `instance` is the probe URL, not
+the hostname, so silencing a host does not silence its probes — match both.
 
 ---
 
@@ -437,8 +453,8 @@ Design choices:
 |---|---|
 | Add a host | Add to `ansible/node-exporter/inventory.yml` + `prometheus/targets/node.yml`; collect its host key; run the playbook with `--limit` |
 | Upgrade node_exporter | Bump `ne_version` in `site.yml`; `ansible-playbook ... --limit linux`; BSD/OPNsense follow their package repos |
-| Change Prometheus config/rules | Edit on `merrick`, push; on `adams`: `git pull && curl -X POST localhost:9090/-/reload` |
-| Change Alertmanager config | Same, then `docker compose restart alertmanager` |
+| Change Prometheus config/rules | Edit on `merrick`, push; on `adams`: `git pull`, `promtool check config`, `curl -X POST localhost:9090/-/reload` |
+| Change Alertmanager config | Same, then `amtool check-config` and `docker compose exec alertmanager wget -qO- --post-data= http://localhost:9093/-/reload` |
 | Change the dashboard | Edit the generator, regenerate, push; `git pull` on `adams` |
 | Check every node target | `curl -s localhost:9090/api/v1/targets \| python3 -c 'import sys,json; [print(t["health"].ljust(8), t["labels"]["instance"]) for t in json.load(sys.stdin)["data"]["activeTargets"] if t["labels"]["job"]=="node"]'` |
 | Validate before reload | `promtool check config`, `promtool check rules`, `amtool check-config` (inside the containers) |
@@ -495,6 +511,14 @@ firing on a dataset that was gone for up to two days. Fix: `and node_filesystem_
 (only series with a current sample), plus excluding Skep guest datasets and a 25 %-free guard on
 the 7-day rule.
 
+**Adding a label to a target changes its series and its alerts.** Tagging the Skep probes
+`role: skep` started new series; the old unlabelled ones were returned alongside them until
+marked stale, and any alert on them resolved (one last "resolved" push) while the relabelled
+alert took the new route. Expect that after relabelling anything that is currently alerting.
+Also: a static config block has exactly one `labels:` map — merge a new label into it rather
+than adding a second `labels:` key, which is invalid YAML and caught by `promtool check config`
+or a reviewed `git diff`.
+
 **ntfy on Android needs instant delivery.** Pushes arrived only on unlock: Adaptive Battery had
 demoted the rarely-opened app, and Firebase delivery was deferred by Doze. Fix: battery
 *Unrestricted* plus the topic's *Instant delivery in doze mode* (persistent connection).
@@ -510,6 +534,8 @@ demoted the rarely-opened app, and Firebase delivery was deferred by Doze. Fix: 
   the office for UPS/NUT duty, so it no longer shares a switch with `swearengen`.
 - Rotate the `greenbeanorg-kuma-reachable` check UUID.
 - Not scraped yet: the k3s VMs on `garrett`, `hearst` (often stopped), `nuttal`/HAOS.
+- Skep nodes are deliberately not paged (§6.2). While they are powered off the dashboard's
+  "Targets down" and "Probes failing" tiles still count them.
 - TrueNAS: `tank/storage/aba`, `tank/storage/data` and `tank/storage/important` report
   `node_filesystem_device_error` (permission denied — their NFSv4 ACLs block the exporter's
   unprivileged user). No alert is affected: they share pool space that `/mnt/tank` reports.
