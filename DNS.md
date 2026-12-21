@@ -8,12 +8,18 @@ The goal is not load balancing. The goal is that patching, rebooting, or losing
 either resolver — including the Proxmox host one of them lives on — does not
 take the household off the internet.
 
-- **Primary:** `pihole` — ODROID-XU4, Armbian, Pi-hole in Docker — **10.x.x.250**
-- **Secondary:** `pihole2` — LXC 1000 on `wu`, Pi-hole host install — **10.x.x.249**
-- **DHCP:** Kea DHCPv4 on OPNsense — subnet `10.x.x.0/24`, pool `10.x.x.201-239`, option 6
-- **Local zone:** ~20 A records under `greenbean.org`, scripted from a single `inventory.yaml` — see [§9](#9-local-zone-sync-inventoryyaml--pi-hole)
+- **Primary:** `pihole` — ODROID-XU4, Armbian, Pi-hole in Docker — **10.79.10.250**
+- **Secondary:** `pihole2` — LXC 1000 on `wu`, Pi-hole host install — **10.79.10.249**
+- **DHCP:** Kea DHCPv4 on OPNsense hands out both Pi-holes on every client VLAN (20, 30, 40, 50, 60), with search domain `greenbean.org` on all but guest
+- **Internal names:** `greenbean.org` and its reverse zones are **forwarded** to the authoritative pair ns1/ns2 — see [AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md). The Pi-holes hold no local records.
 - **Upstreams:** local recursive, validating Unbound on each host — see [UNBOUND.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md)
-- **Date:** August 2026
+- **Date:** August 2026, revised December 2026
+
+> **Revised December 2026.** Internal names moved off the Pi-holes to an authoritative
+> PowerDNS + BIND pair ([AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md)).
+> The Pi-holes keep filtering and recursion, and forward the internal zones. The local-zone
+> sync described in earlier versions is retired ([§9](#9-local-zone-sync--retired)), the
+> forwarding config is managed by Ansible, and several known limitations below are closed.
 
 ---
 
@@ -32,8 +38,9 @@ resolver, so routine maintenance on it never touches DNS.
 oversight.** `wu` runs the OPNsense VM, so a `wu` outage takes routing and the
 secondary resolver together. That costs almost nothing: with routing down there
 is no upstream to resolve against anyway, and the primary on the XU4 keeps
-answering local `greenbean.org` records so the NAS, Plex, and Home Assistant
-stay reachable by name while the internet is out. The pairing that actually
+answering internal `greenbean.org` names — forwarded to ns1 on `swearengen`, on
+the same MGMT subnet, with no router in the path — so the NAS, Plex, and Home
+Assistant stay reachable by name while the internet is out. The pairing that actually
 matters — both resolvers dying at once — requires two unrelated hosts to fail.
 
 **Different install methods, not by choice.** The secondary predates the
@@ -56,6 +63,12 @@ resolvers into one failure domain and is explicitly avoided.
 ---
 
 ## 2. DHCP handoff (Kea DHCPv4)
+
+> **Historical layout.** The subnet and pool below describe the flat network before VLAN
+> segmentation ([VLAN-SEGMENTATION.md](https://github.com/greenbeanorg/homelab-docs/blob/main/VLAN-SEGMENTATION.md)).
+> Today each VLAN's Kea subnet carries the same option-6 pair (`10.79.10.250, 10.79.10.249`)
+> and, except guest, the `greenbean.org` domain. The mechanics — one option-6 row, generated
+> config, renewal behaviour — are unchanged.
 
 OPNsense → **Services → Kea DHCP → [DHCPv4] → Subnets**:
 
@@ -131,10 +144,12 @@ document: [ODROID-XU4.md](https://github.com/greenbeanorg/homelab-docs/blob/main
 Pi-hole runs as a single container, **not** as a host install:
 
 - `host` networking — Pi-hole binds :53 directly; no port-mapping games
-- Image tag **pinned** (Pi-hole ships date-based tags like `2026.07.2`, not
-  semver) via `PIHOLE_TAG=` in a `.env` beside the compose file. `latest` on
-  the network's primary resolver is an unscheduled outage waiting for a bad
-  push.
+- Image: the compose file in `/opt/pihole` tracks **`pihole/pihole:latest`**.
+  Earlier versions of this document described a pinned tag; the running setup
+  doesn't have one. Pi-hole ships date-based tags (`2026.07.2`), and `latest`
+  on the network's primary resolver means a pull is an upgrade — so updates are
+  only ever deliberate, with the running image tagged as a rollback first (below).
+  Pinning is an open item ([§7](#7-known-limitations)).
 - Web UI HTTPS-only on `443`, self-signed cert generated at first start
 - Upstreams: local Unbound at `127.0.0.1#5335` — recursive and
   DNSSEC-validating, not forwarded to a third party. Build and cutover:
@@ -152,17 +167,29 @@ abefc3caa26f   pihole/pihole:latest   "start.sh"   Up 2 days (healthy)   pihole
 > the UI will appear to work and then silently revert on the next
 > `docker compose up`. If a setting must persist, either set it in the
 > environment or keep it out of the environment entirely — never both.
+> The compose file sets only upstreams, listening mode and web-server settings;
+> the forwarding keys are deliberately **not** in the environment, so Ansible can
+> manage them through `pihole-FTL --config`.
 
 **Routine update** (this is the primary resolver — see [§7](#7-known-limitations) before running it unattended):
 
 ```
 sudo apt update && sudo apt -y dist-upgrade && sudo apt -y autoremove
-cd /opt/pihole && docker compose pull && docker compose up -d
+cd /opt/pihole
+docker exec -w /etc/pihole pihole pihole-FTL --teleporter          # export lands on the volume
+docker tag "$(docker inspect pihole --format '{{.Image}}')" pihole/pihole:rollback-$(date +%F)
+docker compose pull && docker compose up -d
 sleep 15 && docker compose logs --tail=30
 dig +short @127.0.0.1 example.com                 # smoke test
 dig +short @127.0.0.1 dnssec-failed.org            # expect empty — Unbound still validating
+dig +short @127.0.0.1 ns1.greenbean.org            # expect 10.79.10.53 — forwarding intact
 [ -f /var/run/reboot-required ] && echo "REBOOT REQUIRED"
 ```
+
+Then, from the Ansible control node, confirm the forwarding config survived
+(`--check` must report `changed=0`) and that every internal answer is unchanged —
+the full procedure is in [AUTHORITATIVE-DNS.md §7.4](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md#74-pi-hole-configuration-and-updates).
+Rollback: `docker tag pihole/pihole:rollback-<date> pihole/pihole:latest && docker compose up -d`.
 
 ---
 
@@ -178,7 +205,8 @@ VMID       Status     Lock         Name
 1000       running                 pihole2
 ```
 
-- Same three blocklists, same local A records as the primary. Upstream is its
+- Same three blocklists and the same forwarding config as the primary (no
+  local records). Upstream is its
   **own** local Unbound instance, not a shared one — see the rationale in
   [§1](#1-design) and the build in
   [UNBOUND.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md)
@@ -198,6 +226,9 @@ export/import, not by hand-editing both:
 1. Primary web UI → **Settings → Teleporter → Export** (downloads a `.zip`)
 2. Secondary web UI → **Settings → Teleporter → Import**, select the archive
 3. Re-run gravity on the secondary and compare counts against the primary
+4. Re-assert the forwarding config, which Ansible owns: run the `pihole_forwarding`
+   role with `--check` against the secondary; it must report `changed=0`. If it
+   doesn't, run it without `--check` (see [AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md))
 
 Blocklists currently in use on both (HaGeZi):
 
@@ -230,11 +261,10 @@ lists by hand on one side.
 > ```
 >
 > Confirm with an actual query instead of trusting the lookup:
-> `dig +short @10.x.x.250 stats.g.doubleclick.net` → `0.0.0.0`
+> `dig +short @10.79.10.250 stats.g.doubleclick.net` → `0.0.0.0`
 
-For routine re-sync of the **local zone** specifically — as opposed to
-blocklists/settings, which stay a Teleporter job — see
-[§9](#9-local-zone-sync-inventoryyaml--pi-hole).
+Internal names are no longer part of parity: neither Pi-hole holds local
+records, and both forward the same zones to the same two servers.
 
 ---
 
@@ -248,6 +278,12 @@ apart with a single nameserver and no record of which.
 
 This section is the procedure. The outstanding-work note lives in [§7](#7-known-limitations).
 
+> **Status, December 2026.** The Proxmox hosts, the DNS containers and other plain-glibc
+> guests are now covered by an Ansible role that also sets `options timeout:1 attempts:2`
+> (a dead first resolver costs about 1 s per lookup instead of 5 s), and `garrett`, found with
+> a single nameserver, was fixed. Appliances (TrueNAS, the switches, IPMI) still need the
+> manual check below.
+
 ### Building the host list
 
 Anything on the LAN that is **not** in the Kea lease table is static by
@@ -257,8 +293,8 @@ definition. Diff the two:
 # on OPNsense — what DHCP knows about
 awk -F, 'NR>1 {print $2}' /var/db/kea/*.csv | sort -u
 
-# everything actually answering on the wire
-nmap -sn 10.x.x.0/24 | awk '/Nmap scan report/ {print $NF}' | tr -d '()' | sort -u
+# everything actually answering on the wire (repeat per VLAN)
+nmap -sn 10.79.10.0/24 | awk '/Nmap scan report/ {print $NF}' | tr -d '()' | sort -u
 ```
 
 Anything in the second list and not the first needs checking by hand. The
@@ -307,8 +343,8 @@ For each host, confirm **both** resolvers are listed and **both** answer from
 that host — reachability is per-host, not global:
 
 ```
-dig +short @10.x.x.250 example.com
-dig +short @10.x.x.249 example.com
+dig +short @10.79.10.250 example.com
+dig +short @10.79.10.249 example.com
 ```
 
 Record the result per host. A host that lists both but can only reach one is
@@ -318,6 +354,8 @@ still a single point of failure, and looks fine from the resolver side.
 > Resolver configuration managed fleet-wide means the next renumber —
 > including retiring the flat `10.x.x.0/24` — is a variable change and a
 > playbook run rather than another manual sweep with the same class of misses.
+> (Done for resolver options in December 2026: the `resolv_options` role in
+> `homelab-automation`.)
 
 ---
 
@@ -335,31 +373,37 @@ outage, not a seamless one.
 Mac, and anything else with a hand-configured address never see option 6. An
 outage on `.249` previously took down hosts that had been configured with a
 single nameserver. **The full static-host audit — confirming every manually
-configured host lists both resolvers — is outstanding.** The procedure is
-[§6](#6-static-host-resolver-audit).
+configured host lists both resolvers — is outstanding for appliances.** Linux
+hosts and containers are now managed by Ansible (see [§6](#6-static-host-resolver-audit)).
+The procedure is [§6](#6-static-host-resolver-audit).
 
 **Two install methods, two upgrade paths.** Docker on the primary, host install
 on the secondary. Nothing enforces version parity; they can drift a release
 apart without anything alerting. Converging the secondary onto the same Docker
-pattern is the standing fix, not yet done.
+pattern is the standing fix, not yet done. In practice both are updated together,
+one after the other, and versions compared (both core 6.7 / web 6.6.2 / FTL 6.9.1
+after the December 2026 update).
+
+**The primary's image tracks `:latest`.** A pull is an upgrade. Updates are
+deliberate and keep a rollback tag ([§3](#3-primary--pihole-on-the-odroid-xu4)),
+but pinning a date-based tag in the compose file would make the running version
+explicit and reviewable. Open.
 
 **Never update both at once.** A `dist-upgrade` on the XU4 with a kernel change
 means a reboot of the network's primary resolver. Update one, verify the other
 is answering, then update the second.
 
-**The local zone was hand-maintained; now scripted, still not
-version-controlled.** `inventory.yaml` → Pi-hole sync ([§9](#9-local-zone-sync-inventoryyaml--pi-hole))
-closes the "forgot to update the second resolver" failure mode, but the sync
-is push-only — a record added by hand directly in the Pi-hole UI has no path
-back into `inventory.yaml`, and will be silently deleted on the next
-`pihole_repave.py --apply`. The zone's source of truth is a YAML file on
-`swearengen`, not this repo.
+**~~The local zone was hand-maintained.~~ Closed, December 2026.** Internal
+names live on the authoritative pair, sourced from the Ansible inventories (in
+git) and a web UI; the Pi-holes only forward. See
+[AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md).
 
-**Monitoring covers up/down, not correctness.** Uptime Kuma watches both hosts
-(see [UPTIME-KUMA.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UPTIME-KUMA.md)),
-but a Pi-hole that is up and returning NXDOMAIN for everything looks healthy.
-A DNS-query-type monitor against a known record on each resolver is the right
-check here.
+**~~Monitoring covers up/down, not correctness.~~ Closed.** Prometheus blackbox
+probes query each Pi-hole for a known internal record and check the *answer*,
+and separate probes ask ns1 and ns2 directly for the zone's SOA. The direct
+probes matter: Pi-hole's cache optimizer serves expired answers for up to an
+hour while it retries upstream, so a probe *through* a Pi-hole stayed green
+during a total outage of both authoritative servers in failure testing.
 
 **Recursive resolution traded one risk for another.** Moving off Quad9 to
 per-host Unbound ([UNBOUND.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md))
@@ -387,18 +431,19 @@ order:
 
 1. **Unbreak the network first.** On OPNsense, temporarily set option 6 to
    `9.9.9.9` so clients resolve while you work. The lab loses filtering and
-   local `greenbean.org` names — that's acceptable for an hour.
+   internal `greenbean.org` names — that's acceptable for an hour.
 2. **Rebuild the secondary** (fastest path — an LXC from template, then the
    install script). Install Unbound and validate it standalone
    ([UNBOUND.md §2–4](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md))
    **before** importing config — a resolver pointed at a not-yet-working
    Unbound is worse than one still on `9.9.9.9`. Import the most recent
-   Teleporter archive, then flip the upstream.
+   Teleporter archive, then flip the upstream. Run the `pihole_forwarding`
+   role against it, so internal zones forward to ns1/ns2.
 3. **Point option 6 at the secondary only**, renew a client, confirm
-   resolution and local records.
+   resolution and internal names (`dig ns1.greenbean.org`).
 4. **Rebuild the primary** (Armbian image → Docker → compose file with the
-   pinned tag → Teleporter import). Same order: Unbound installed and
-   validated standalone first, upstream flipped only after it passes.
+   image → Teleporter import → `pihole_forwarding` role). Same order: Unbound
+   installed and validated standalone first, upstream flipped only after it passes.
 5. **Restore option 6 to `.250, .249`** and verify both independently before
    walking away.
 
@@ -412,61 +457,35 @@ touched individually — see [§6](#6-static-host-resolver-audit).
 
 ---
 
-## 9. Local zone sync — `inventory.yaml` → Pi-hole
+## 9. Local zone sync — retired
 
-Partial answer to the hand-maintained-zone gap flagged in [§7](#7-known-limitations):
-the ~20 local A records are now derived from a single YAML inventory and
-pushed to both resolvers by script rather than clicked in twice through the
-UI. **Not committed to this repo** — the tooling lives locally
-(`~/src/pihole_vlan_sync` on `swearengen`), since it embeds real lab IPs and
-isn't worth building a sanitizer pass for two small scripts.
+**Retired December 2026. Do not run `pihole_vlan_sync.py` or `pihole_repave.py`.**
+Earlier versions of this document pushed ~20 local A records to both Pi-holes from
+`inventory.yaml`. Internal names now come from the authoritative pair, and the
+Pi-holes must hold **no** local records: Pi-hole answers local records *before*
+forwarding, so re-creating them would silently shadow the authoritative zone with a
+stale list. The `pihole_forwarding` Ansible role keeps `dns.hosts` empty and reports
+drift if anything adds a record.
 
-Two tools, deliberately different philosophies:
+Where the jobs went:
 
-| | `pihole_vlan_sync.py` | `pihole_repave.py` |
-|---|---|---|
-| Model | Incremental — diffs, only touches drift | Declarative — wipes everything, rebuilds from inventory |
-| Preserves unmanaged records | Yes | **No — deletes anything not in inventory.yaml** |
-| Use for | One-off fixes, routine re-sync | Normal day-to-day sync |
+| Was | Now |
+|---|---|
+| `inventory.yaml` → Pi-hole local records | Ansible inventories + `dns/extra-hosts.yml` → `pdns-sync.py inventory` → ns1 |
+| Records clicked into the Pi-hole UI | PowerDNS-Admin |
+| Two resolvers kept in step by script | One authoritative source, transferred to the secondary over TSIG |
 
-`inventory.yaml` is the same file `kuma_sync.py` reads (site → category →
-monitor list — see
-[UPTIME-KUMA.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UPTIME-KUMA.md)) —
-one source of truth for both monitoring targets and DNS records, not a second
-file to keep in sync by hand. Each entry produces two Pi-hole records:
-`<slug>.greenbean.org` and bare `<slug>`, both pointed at whatever IP is
-embedded in that entry's `target` (a bare host for `ping` monitors, parsed out
-of the URL for `http`/`json-query` monitors).
-
-```
-python pihole_repave.py                        # dry run — always first
-python pihole_repave.py --apply --yes-i-mean-it # wipe + rebuild both resolvers
-```
-
-The dry run prints an **orphan report** — every existing record
-`inventory.yaml` doesn't know about — every time, including in dry-run,
-because a wipe is unrecoverable and this is the only warning before it
-happens.
+Still true for any script that writes through the Pi-hole API:
 
 > **Gotcha — Pi-hole app passwords can't do destructive API calls (open
 > upstream bug).** Confirmed against v6.4.3: a session authenticated with a
 > generated **app password** can `GET` fine but gets `403` on every
 > `PUT`/`DELETE`, even with **Permit destructive actions via API** enabled in
 > Settings. The same write succeeds instantly with the plain **admin
-> password** (`pihole setpasswd`). Until upstream fixes it, both scripts use
-> the admin password via `PIHOLE_PW_<host>` env vars, not a scoped app
-> password — a real tradeoff (broader credential in a script) accepted for a
-> two-box homelab only you run.
-
-> **Gotcha — Pi-hole's local DNS records support multiple aliases per line,
-> like `/etc/hosts`.** `10.x.x.1 opnsense.greenbean.org opnsense` is *one*
-> stored entry, not two. A naive parser that splits on the first space only
-> sees `"opnsense.greenbean.org opnsense"` as a single giant hostname, never
-> recognizes either alias as already present, and pushes redundant duplicate
-> lines on every run. Both scripts split on full whitespace and treat every
-> alias on a line independently. `pihole_repave.py` sidesteps the problem
-> entirely by not caring about the old format at all — one alias per line,
-> always.
+> password** (`pihole setpasswd`). The retired sync scripts used the admin
+> password via `PIHOLE_PW_<host>` env vars for that reason, not a scoped app
+> password — a real tradeoff (broader credential in a script). Re-check against
+> the current Pi-hole release before relying on either behaviour.
 
 ---
 
@@ -474,13 +493,13 @@ happens.
 
 |                                      |                                                                                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| Primary resolver                     | `pihole` / `odroidxu4` — `10.x.x.250`, Docker container `pihole`                                                          |
-| Secondary resolver                   | `pihole2` — `10.x.x.249`, LXC 1000 on `wu` (`pct enter 1000`)                                                             |
-| DHCP subnet / pool                   | `10.x.x.0/24`, pool `10.x.x.201 - 10.x.x.239` (39 dynamic leases)                                                         |
-| DHCP option                          | OPNsense → Kea DHCP → DHCPv4 → Subnets → Options → code **6**, data `10.x.x.250, 10.x.x.249`                              |
+| Primary resolver                     | `pihole` / `odroidxu4` — `10.79.10.250`, Docker container `pihole`                                                          |
+| Secondary resolver                   | `pihole2` — `10.79.10.249`, LXC 1000 on `wu` (`pct enter 1000`)                                                             |
+| DHCP subnet / pool                   | per VLAN; see [VLAN-SEGMENTATION.md](https://github.com/greenbeanorg/homelab-docs/blob/main/VLAN-SEGMENTATION.md)                                                         |
+| DHCP option                          | OPNsense → Kea DHCP → DHCPv4 → Subnets → Options → code **6**, data `10.79.10.250, 10.79.10.249`                              |
 | Rendered Kea config                  | `/usr/local/etc/kea/kea-dhcp4.conf` (generated — do not edit)                                                             |
-| Test a resolver                      | `dig +short @10.x.x.250 example.com`                                                                                      |
-| Test blocking                        | `dig +short @10.x.x.250 stats.g.doubleclick.net` → `0.0.0.0`                                                              |
+| Test a resolver                      | `dig +short @10.79.10.250 example.com`                                                                                      |
+| Test blocking                        | `dig +short @10.79.10.250 stats.g.doubleclick.net` → `0.0.0.0`                                                              |
 | Search blocklists                    | `pihole -q --partial <domain>` (`--partial` is mandatory for HaGeZi)                                                      |
 | What a host *actually* resolves with | `resolvectl status \| grep -A3 'DNS Servers'` (not `cat /etc/resolv.conf`)                                                 |
 | List DHCP-known hosts                | `awk -F, 'NR>1 {print $2}' /var/db/kea/*.csv \| sort -u` (on OPNsense)                                                     |
@@ -488,8 +507,9 @@ happens.
 | Secondary version/update             | `pihole -v` / `pihole -up`                                                                                                |
 | Rebuild gravity                      | `pihole -g` (or `docker exec pihole pihole -g` on the primary)                                                            |
 | Config sync (blocklists/settings)    | Web UI → Settings → Teleporter (export primary → import secondary)                                                        |
-| Local zone sync (dry run)            | `python pihole_repave.py` (on `swearengen`, `~/src/pihole_vlan_sync`)                                                     |
-| Local zone sync (apply)              | `python pihole_repave.py --apply --yes-i-mean-it`                                                                         |
+| Internal names                       | Forwarded to ns1/ns2 — [AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md); test `dig +short @10.79.10.250 ns1.greenbean.org` → `10.79.10.53` |
+| Forwarding config (check / apply)    | `ansible-playbook -i ansible/inventory/dns.yml ansible/dns.yml --limit pihole --check` (drop `--check` to apply)          |
+| Old local-zone scripts               | Retired — do not run ([§9](#9-local-zone-sync--retired))                                                                  |
 | Upstream (both)                      | `127.0.0.1#5335` — local Unbound, not Quad9. Build/cutover: [UNBOUND.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md) |
 | Test DNSSEC validation               | `dig @127.0.0.1 -p 5335 dnssec-failed.org` → `SERVFAIL`, no `ad` flag                                                     |
 | Client renew (Linux)                 | `sudo dhclient -r && sudo dhclient`                                                                                       |
