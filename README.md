@@ -20,6 +20,7 @@ it from nothing.
 | --- | --- |
 | [homelab-automation](https://github.com/greenbeanorg/homelab-automation) (separate repo) | A Terraform + Ansible pipeline that provisions a 3-node k3s cluster, a PostgreSQL host, and an Icinga2 monitoring host on a single Proxmox node (garrett), deploys a real Flask + Postgres app to the cluster, exposes it publicly over TLS via a reverse proxy on a separate cloud host, and monitors the whole thing — all from code. |
 | [TERRAFORM-PROXMOX-FIRST-APPLY-2026-09.md](./TERRAFORM-PROXMOX-FIRST-APPLY-2026-09.md) | First Terraform + Proxmox LXC provisioning pass from dority; covers cert/hostname drift and API token permission scoping gotchas |
+| [LAB-POWER-CYCLE-ANSIBLE-2026-12.md](LAB-POWER-CYCLE-ANSIBLE-2026-12.md) | Ansible playbooks that power a nested Proxmox HA lab off and on in dependency order, with quorum and NFS checks. Measured at 1 m 06 s down and 2 m 43 s up |
 
 ### System Troubleshooting
 | Doc | Covers |
