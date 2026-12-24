@@ -1,6 +1,6 @@
 # Kea MCP Server — Read-Only AI Access to Kea's Control API
 
-**Status:** COMPLETE — built and verified 2026-10-18 → 2026-10-19; Kea HA is next, see [Known limitations](#known-limitations)
+**Status:** COMPLETE — built and verified 2026-10-18 → 2026-10-19; Kea HA is next, see [Known limitations](#11-known-limitations)
 **Built:** 2026-10-18 → 2026-10-19
 **Hosts:** `kea1` (VM 950, swearengen, `10.79.20.70`) · `dority` (MCP host, `10.79.20.140`) · `client1` (VM 951, test subscriber)
 **Stack:** ISC Kea 3.0.4 LTS (`kea-dhcp4` HTTP control socket, `lease_cmds` + `stat_cmds` hooks), MCP Python SDK 2.3.0 (`MCPServer`), `httpx2` 2.14.0, `python-dotenv`, Claude Code 2.1

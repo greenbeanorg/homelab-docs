@@ -105,7 +105,7 @@ firewall/network block).
 then switched from `systemd-timesyncd` to `chrony` (converges faster,
 handles VM clock behavior better than timesyncd).
 
-**Lesson for the interview:** a Ceph health warning doesn't always mean
+**Lesson:** a Ceph health warning doesn't always mean
 Ceph is broken — clock skew, DNS, and network path issues one layer down
 routinely surface *as* a Ceph warning. Traced it down instead of just
 restarting things blindly.

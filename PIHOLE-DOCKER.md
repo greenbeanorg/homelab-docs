@@ -1,7 +1,7 @@
 # PIHOLE-DOCKER — Primary Resolver Build Procedure
 
 Container build for the **primary** Pi-hole on the ODROID-XU4. This is the procedure
-[DNS.md §7](DNS.md#7-rebuild-from-nothing) step 4 refers to when it says "Armbian image →
+[DNS.md §8](DNS.md#8-rebuild-from-nothing) step 4 refers to when it says "Armbian image →
 Docker → compose file with the pinned tag → Teleporter import."
 
 Scoped deliberately narrow. `DNS.md` owns the design and the running system; this document
@@ -134,7 +134,7 @@ Two things about that file that aren't obvious:
   that before adding any other web service to this board.
 
 Why the tag is pinned rather than `latest`, and how routine updates run afterwards:
-[DNS.md §3](DNS.md#3-primary-pihole-on-the-odroid-xu4).
+[DNS.md §3](DNS.md#3-primary--pihole-on-the-odroid-xu4).
 
 ---
 

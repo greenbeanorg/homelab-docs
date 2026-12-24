@@ -4,7 +4,7 @@ Migration of greenbean.org from a flat `10.x.x.N/24` to a segmented VLAN
 network on `10.79.x.x`. Covers the CRS310, a new TL-SG108E access switch,
 OPNsense, both Proxmox hosts, and the EAP610 AP.
 
-Built 2026-08-30. Status: **partially complete** — see [Remaining Work](#remaining-work).
+Built 2026-08-30. Status: **complete** — see [Remaining Work](#remaining-work--closed-out-2026-09-07).
 
 ---
 
