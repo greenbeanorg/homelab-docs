@@ -20,6 +20,8 @@ something had failed. Two playbooks now do it in the right order:
 - **Code:** `lab-fleet/` in
   [homelab-automation](https://github.com/greenbeanorg/homelab-automation)
 - **Trigger:** a wrong-order start on 2026-12-23 (§2)
+- **The cluster itself:** how it was built and how it behaves when a node dies is in
+  [PROXMOX-HA-NESTED-LAB-2026-12.md](PROXMOX-HA-NESTED-LAB-2026-12.md)
 
 ---
 
