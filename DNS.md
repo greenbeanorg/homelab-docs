@@ -9,10 +9,11 @@ either resolver — including the Proxmox host one of them lives on — does not
 take the household off the internet.
 
 - **Primary:** `pihole` — ODROID-XU4, Armbian, Pi-hole in Docker — **10.79.10.250**
-- **Secondary:** `pihole2` — LXC 1000 on `wu`, Pi-hole host install — **10.79.10.249**
+- **Secondary:** `pihole2` — LXC 108 on `dority`, Pi-hole host install — **10.79.10.249**
 - **DHCP:** Kea DHCPv4 on OPNsense hands out both Pi-holes on every client VLAN (20, 30, 40, 50, 60), with search domain `greenbean.org` on all but guest
 - **Internal names:** `greenbean.org` and its reverse zones are **forwarded** to the authoritative pair ns1/ns2 — see [AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md). The Pi-holes hold no local records.
 - **Upstreams:** local recursive, validating Unbound on each host — see [UNBOUND.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md)
+- **Enforcement:** OPNsense redirects plain DNS aimed anywhere else to the primary, and blocks encrypted DNS — see [DNS-ENFORCEMENT.md](https://github.com/greenbeanorg/homelab-docs/blob/main/DNS-ENFORCEMENT.md)
 - **Date:** August 2026, revised December 2026
 
 > **Revised December 2026.** Internal names moved off the Pi-holes to an authoritative
@@ -30,17 +31,19 @@ looks arbitrary later:
 
 **Separate hardware, not two guests on one box.** The primary lives on a
 standalone ODROID-XU4 that shares no PSU, no hypervisor, and no kernel with the
-rest of the lab; the secondary is a guest on `wu`. `swearengen` — the busiest
+rest of the lab; the secondary is a guest on `dority`. `swearengen` — the busiest
 host, and the one that actually gets rebooted for PVE updates — carries neither
-resolver, so routine maintenance on it never touches DNS.
+resolver, so routine maintenance on it leaves both Pi-holes up.
 
-**The secondary sharing a host with the router is deliberate, not an
-oversight.** `wu` runs the OPNsense VM, so a `wu` outage takes routing and the
-secondary resolver together. That costs almost nothing: with routing down there
-is no upstream to resolve against anyway, and the primary on the XU4 keeps
-answering internal `greenbean.org` names — forwarded to ns1 on `swearengen`, on
-the same MGMT subnet, with no router in the path — so the NAS, Plex, and Home
-Assistant stay reachable by name while the internet is out. The pairing that actually
+**The secondary no longer shares a host with the router.** Until 2026-12-23 it ran
+on `wu`, next to the OPNsense VM. It now runs on `dority`, together with the secondary
+nameserver ns2, and `wu` runs only the router. Losing `dority` takes out both
+secondaries at once, but the primaries are elsewhere: Pi-hole on the XU4 and ns1 on
+`swearengen`. That was tested for real on 2026-12-24, when `dority` was off for 25
+minutes during [the router host rebuild](https://github.com/greenbeanorg/homelab-docs/blob/main/ROUTER-HOST-REBUILD-2026-12.md)
+and the primaries carried DNS. With the router down, the Pi-holes, ns1 and ns2 still
+reach each other, because they share the MGMT subnet. Clients on other VLANs can't
+reach them, since that traffic goes through the router. The pairing that actually
 matters — both resolvers dying at once — requires two unrelated hosts to fail.
 
 **Different install methods, not by choice.** The secondary predates the
@@ -55,8 +58,8 @@ resolvers built specifically to not share one — the same reasoning as the
 separate-hardware decision above, one layer down the stack. Full rationale,
 install, and cutover procedure: [UNBOUND.md](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md).
 
-**The router is not a resolver.** OPNsense forwards nothing and runs no local
-DNS role in this design — it only *advertises* the two Pi-holes. Enabling
+**The router is not a resolver.** OPNsense answers no queries itself in this
+design — it *advertises* the two Pi-holes and redirects stray DNS to the primary. Enabling
 Unbound on OPNsense and pointing clients at the firewall would collapse both
 resolvers into one failure domain and is explicitly avoided.
 
@@ -195,17 +198,19 @@ Rollback: `docker tag pihole/pihole:rollback-<date> pihole/pihole:latest && dock
 
 ## 4. Secondary — `pihole2` LXC
 
-Ubuntu 24.04 LXC (VMID **1000**) on `wu`, Pi-hole installed by the official
+Ubuntu 24.04 LXC (VMID **108**) on `dority`, Pi-hole installed by the official
 script (`curl -sSL https://install.pi-hole.net | bash`) directly on the
 container OS.
 
 ```
-root@wu:~# pct list
+root@dority:~# pct list
 VMID       Status     Lock         Name
-1000       running                 pihole2
+108        running                 pihole2
 ```
 
-- Same three blocklists and the same forwarding config as the primary (no
+- Moved from `wu` (where it was CT 1000) on 2026-12-23 by backup and restore, keeping its
+  address and MAC
+- Same four blocklists and the same forwarding config as the primary (no
   local records). Upstream is its
   **own** local Unbound instance, not a shared one — see the rationale in
   [§1](#1-design) and the build in
@@ -220,8 +225,12 @@ VMID       Status     Lock         Name
 
 ## 5. Keeping the two in parity
 
-The primary is the source of truth. Parity is maintained by **Teleporter**
-export/import, not by hand-editing both:
+**Blocklists are declared in Ansible** since 2026-12-21. `ansible/pihole-lists.yml` in
+[homelab-automation](https://github.com/greenbeanorg/homelab-automation) sets the same lists on
+both Pi-holes, so change them there ([DNS-ENFORCEMENT.md §6](https://github.com/greenbeanorg/homelab-docs/blob/main/DNS-ENFORCEMENT.md#6-blocklists-as-code)).
+
+For everything else, the primary is the source of truth, and parity is maintained by
+**Teleporter** export/import, not by hand-editing both:
 
 1. Primary web UI → **Settings → Teleporter → Export** (downloads a `.zip`)
 2. Secondary web UI → **Settings → Teleporter → Import**, select the archive
@@ -237,6 +246,7 @@ Blocklists currently in use on both (HaGeZi):
 | Multi PRO         | Main ads/tracking/telemetry list                  |
 | TIF (full)        | Threat intelligence feeds — malware, phishing, C2 |
 | spam-tlds-adblock | Blanket block on abuse-heavy TLDs                 |
+| DoH-only          | Names of encrypted-DNS servers                    |
 
 TIF was stepped up from **medium** to **full** to offset the malware/phishing
 blocking lost when [Unbound](https://github.com/greenbeanorg/homelab-docs/blob/main/UNBOUND.md)
@@ -247,9 +257,9 @@ companion newly-registered-domains list (`nrd-1m.txt`) was considered and
 deliberately **not** added — it flags freshly registered domains on sight,
 which is a poor fit for a household that registers its own domains regularly.
 
-Combined gravity: **~2.3 million domains**, identical on both hosts. If the
-two counts diverge, the import didn't take — re-run it rather than adding
-lists by hand on one side.
+Combined gravity: **~2.3 million domains** (before the DoH list was added), identical on
+both hosts. If the two counts diverge, re-run the lists playbook rather than adding lists
+by hand on one side.
 
 > **Gotcha — `pihole -q` lies about HaGeZi.** HaGeZi ships ABP-style rules
 > (`||domain^`), and `pihole -q` matches **exactly** by default, so a blocked
@@ -494,7 +504,7 @@ Still true for any script that writes through the Pi-hole API:
 |                                      |                                                                                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
 | Primary resolver                     | `pihole` / `odroidxu4` — `10.79.10.250`, Docker container `pihole`                                                          |
-| Secondary resolver                   | `pihole2` — `10.79.10.249`, LXC 1000 on `wu` (`pct enter 1000`)                                                             |
+| Secondary resolver                   | `pihole2` — `10.79.10.249`, LXC 108 on `dority` (`pct enter 108`)                                                           |
 | DHCP subnet / pool                   | per VLAN; see [VLAN-SEGMENTATION.md](https://github.com/greenbeanorg/homelab-docs/blob/main/VLAN-SEGMENTATION.md)                                                         |
 | DHCP option                          | OPNsense → Kea DHCP → DHCPv4 → Subnets → Options → code **6**, data `10.79.10.250, 10.79.10.249`                              |
 | Rendered Kea config                  | `/usr/local/etc/kea/kea-dhcp4.conf` (generated — do not edit)                                                             |
@@ -506,7 +516,9 @@ Still true for any script that writes through the Pi-hole API:
 | Primary container logs               | `cd /opt/pihole && docker compose logs --tail=50`                                                                         |
 | Secondary version/update             | `pihole -v` / `pihole -up`                                                                                                |
 | Rebuild gravity                      | `pihole -g` (or `docker exec pihole pihole -g` on the primary)                                                            |
-| Config sync (blocklists/settings)    | Web UI → Settings → Teleporter (export primary → import secondary)                                                        |
+| Change blocklists                    | `ansible/pihole-lists.yml` in homelab-automation, then run it                                                             |
+| Config sync (other settings)         | Web UI → Settings → Teleporter (export primary → import secondary)                                                        |
+| Is stray DNS redirected?             | `dig @9.9.9.9 pi.hole +short` → `10.79.10.250`                                                                            |
 | Internal names                       | Forwarded to ns1/ns2 — [AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md); test `dig +short @10.79.10.250 ns1.greenbean.org` → `10.79.10.53` |
 | Forwarding config (check / apply)    | `ansible-playbook -i ansible/inventory/dns.yml ansible/dns.yml --limit pihole --check` (drop `--check` to apply)          |
 | Old local-zone scripts               | Retired — do not run ([§9](#9-local-zone-sync--retired))                                                                  |

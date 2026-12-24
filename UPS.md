@@ -1,20 +1,30 @@
 # UPS — CyberPower Monitoring via NUT
 
-UPS monitoring for the lab, running **NUT** in a netserver/netclient topology
-across three hosts, each with its own shutdown trigger point.
+UPS monitoring for the lab: three UPSes, read by two small NUT servers, with every
+Proxmox host set to shut down cleanly on low battery.
+
+| UPS | NUT server | Hosts that shut down with it |
+| --- | --- | --- |
+| Sunroom CyberPower CP1500PFCLCDa | `pi2b` | TrueNAS, then `swearengen` |
+| Office CyberPower CP1500PFCLCDa | `odroidc5` | `garrett`, `dority` |
+| Office APC Back-UPS XS 1050M | `odroidc5` | `wu` (the router) and the XU4 Pi-hole, then `odroidc5` |
+
+**Sections 1 to 8 describe the sunroom UPS**, which came first. The office pair was added
+on 2026-12-19 and is in [§9](#9-the-office-upses). Prometheus reads all three and alerts by
+phone; see [MONITORING.md](MONITORING.md).
 
 A dedicated Raspberry Pi 2B owns the USB connection and serves UPS state over
 the network. `swearengen` and the TrueNAS SCALE VM both consume it as clients,
 with deliberately different trigger thresholds so storage always comes down
 before the hypervisor.
 
-- **NUT primary:** `pi2b` — Raspberry Pi 2 Model B v1.1, USB to the UPS — **10.x.x.101**
-- **NUT secondary:** `swearengen` — Proxmox VE 9.2 host — **10.x.x.5**
-- **NUT secondary:** TrueNAS SCALE VM — **10.x.x.20**
+- **NUT primary:** `pi2b` — Raspberry Pi 2 Model B v1.1, USB to the UPS — **10.79.20.101**
+- **NUT secondary:** `swearengen` — Proxmox VE 9.2 host — **10.79.10.5**
+- **NUT secondary:** TrueNAS SCALE VM — **10.79.20.20**
 - **UPS:** CyberPower CP1500PFCLCDa — 1500 VA / 1000 W
 - **Driver:** `usbhid-ups`
-- **Rollout:** complete across all three hosts, reboot-tested
-- **Date:** September 2026 (migrated from `swearengen`-as-primary; see [§1.1](#11-why-this-moved))
+- **Rollout:** complete across all three sunroom hosts, reboot-tested
+- **Date:** September 2026 (migrated from `swearengen`-as-primary; see [§1.1](#11-why-this-moved)); office UPSes added December 2026
 
 | Question | Document |
 | --- | --- |
@@ -32,16 +42,16 @@ before the hypervisor.
 CyberPower UPS (USB)
         |
         v
-pi2b - Raspberry Pi 2B v1.1        10.x.x.101
+pi2b - Raspberry Pi 2B v1.1        10.79.20.101
    +-- usbhid-ups  (driver)
    +-- upsd        (serves state on :3493)
    +-- upsmon      (primary, local monitor)
    |
-   +---- network ----> swearengen (Proxmox host)   10.x.x.5
+   +---- network ----> swearengen (Proxmox host)   10.79.10.5
    |                     upsmon (secondary) - triggers LATE
    |                     (low battery / FSD, near end of runtime)
    |
-   +---- network ----> TrueNAS SCALE VM             10.x.x.20
+   +---- network ----> TrueNAS SCALE VM             10.79.20.20
                          upsmon (secondary) - triggers EARLY
                          (ONBATT + 90s grace timer)
 ```
@@ -220,7 +230,7 @@ MODE=netclient
 `/etc/nut/upsmon.conf`:
 
 ```ini
-MONITOR cyberpower@10.x.x.101 1 monmaster ${UPS_MONMASTER_PASSWORD} slave
+MONITOR cyberpower@10.79.20.101 1 monmaster ${UPS_MONMASTER_PASSWORD} slave
 ```
 
 ### Warning: DEADTIME needs raising once the UPS is off local USB
@@ -266,7 +276,7 @@ middleware regenerates NUT config on its own schedule, so hand-editing
 | Field | Value |
 | --- | --- |
 | UPS Mode | Slave |
-| Remote Host | `10.x.x.101` |
+| Remote Host | `10.79.20.101` |
 | Remote Port | `3493` |
 | Identifier | `cyberpower` |
 | Monitor User | `truenas` |
@@ -305,13 +315,13 @@ upsc cyberpower@localhost           # live values, ups.status: OL
 From `swearengen`:
 
 ```bash
-upsc cyberpower@10.x.x.101
+upsc cyberpower@10.79.20.101
 ```
 
 From the TrueNAS shell:
 
 ```bash
-sudo upsc cyberpower@10.x.x.101
+sudo upsc cyberpower@10.79.20.101
 ```
 
 All three should return the identical live variable dump.
@@ -321,10 +331,10 @@ All three should return the identical live variable dump.
 Rebooted `pi2b` while tailing `journalctl -u nut-monitor -f` on `swearengen`:
 
 ```text
-Poll UPS [cyberpower@10.x.x.101] failed - Server disconnected
-Communications with UPS cyberpower@10.x.x.101 lost
-UPS [cyberpower@10.x.x.101]: connect failed: Connection failure: Connection refused
-Communications with UPS cyberpower@10.x.x.101 established
+Poll UPS [cyberpower@10.79.20.101] failed - Server disconnected
+Communications with UPS cyberpower@10.79.20.101 lost
+UPS [cyberpower@10.79.20.101]: connect failed: Connection failure: Connection refused
+Communications with UPS cyberpower@10.79.20.101 established
 ```
 
 Total outage window: **~83 seconds**, comfortably inside `DEADTIME 120`.
@@ -367,14 +377,81 @@ it.** The same class of failure that motivated this move is still physically
 possible here in principle — the difference is that nothing else competes for
 that controller now, so there's no other USB device to trigger it.
 
-**Battery age is unmonitored.** Nothing tracks battery degradation over time.
-A NUT exporter feeding Prometheus, with alerting on declining runtime, remains
-on the monitoring roadmap.
+**Battery age isn't alerted on.** Since December 2026 Prometheus records charge,
+runtime and load for all three UPSes, and alerts when one is on battery or below
+50%. Nothing yet warns that a battery's full-charge runtime is shrinking over
+the months.
 
 **TrueNAS's netdata reporting override hardcodes the NUT host address.** That
 override was written when `swearengen` was the primary and needs updating to
-point at `10.x.x.101` — see
+point at `10.79.20.101` — see
 [TRUENAS-UPS-REPORTING.md](TRUENAS-UPS-REPORTING.md).
+
+---
+
+## 9. The office UPSes
+
+[#9-the-office-upses](#9-the-office-upses)
+
+Both office UPSes plug into one ODROID-C5 (`odroidc5`, `10.79.10.40`) by USB. The APC
+used to be on `wu`, read by `apcupsd`. As in the sunroom, no hypervisor owns a UPS's USB
+connection any more.
+
+### 9.1 Two UPSes on one server
+
+Both use the `usbhid-ups` driver, so each entry in `ups.conf` names its vendor. Without
+that, either entry could grab either UPS:
+
+```ini
+[office-cyberpower]
+    driver = usbhid-ups
+    port = auto
+    vendorid = 0764
+    productid = 0601
+
+[office-apc]
+    driver = usbhid-ups
+    port = auto
+    vendorid = 051d
+    productid = 0002
+    ignorelb
+    override.battery.charge.low = 25
+    override.battery.runtime.low = 600
+```
+
+The APC's own low-battery point is 10% or 2 minutes, which is too late for `wu` to stop its
+router VM. `ignorelb` plus the two overrides move it to 25% or 10 minutes.
+
+### 9.2 Who shuts down
+
+| UPS | Client | Role | Notes |
+| --- | --- | --- | --- |
+| `office-apc` | `odroidc5` | primary | It's powered by this UPS. `FINALDELAY 240` lets the others finish first |
+| `office-apc` | `wu`, `odroidxu4` | secondary | `DEADTIME 120` |
+| `office-cyberpower` | `garrett`, `dority` | secondary | Nothing is primary, because the C5 isn't powered by it |
+
+Each client has its own login in `upsd.users`.
+
+**`POWERDOWNFLAG` is off on the C5, on purpose.** It would tell the UPS to cut its outlets
+once the C5 is down. With two UPSes on one server, that could cut the wrong one. The cost: if
+mains returns after `wu` has shut down but before the battery is empty, `wu` never loses
+power, so it stays off until someone presses the button.
+
+### 9.3 Which UPS is a host really on?
+
+Cables lie. To confirm `garrett`, its CPU was loaded for a minute while watching both UPSes:
+the CyberPower went from 3% to 9%, and the APC stayed at 15%.
+
+```bash
+upsc office-cyberpower@10.79.10.40 ups.load
+```
+
+### 9.4 Office limits
+
+- **Not tested by pulling the plug.** All clients are connected and the settings are
+  confirmed, but no real low-battery shutdown has happened here either.
+- **The C5 is a single point of failure** for both office UPSes.
+- **The desktop and the Mac mini** are on battery power but don't shut themselves down.
 
 ---
 
@@ -382,7 +459,9 @@ point at `10.x.x.101` — see
 
 | Need | Command / location |
 | --- | --- |
-| UPS status (any host) | `upsc cyberpower@10.x.x.101` (or `@localhost` on `pi2b`) |
+| Sunroom UPS status (any host) | `upsc cyberpower@10.79.20.101` (or `@localhost` on `pi2b`) |
+| Office UPS status | `upsc office-apc@10.79.10.40`, `upsc office-cyberpower@10.79.10.40` |
+| Clients of an office UPS | `upsc -c office-apc@10.79.10.40` |
 | Connected clients | `upsc -c cyberpower@localhost` (on `pi2b`) |
 | Driver config | `/etc/nut/ups.conf` (on `pi2b`) |
 | Which daemons start | `/etc/nut/nut.conf` — `netserver` on `pi2b`, `netclient` elsewhere |

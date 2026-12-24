@@ -2,7 +2,7 @@
 
 Fleet monitoring for the home site: metrics from every host, black-box probes of the
 services people actually use, alerts to a phone, a dead-man's switch on the alerting
-pipeline itself, and one overview dashboard. Built 2026-12-09/10.
+pipeline itself, and three dashboards. Built 2026-12-09/10, last revised 2026-12-24.
 
 Config lives in [`greenbeanorg/homelab-automation`](https://github.com/greenbeanorg/homelab-automation):
 
@@ -10,6 +10,8 @@ Config lives in [`greenbeanorg/homelab-automation`](https://github.com/greenbean
 |---|---|
 | `monitoring/` | Compose stack, Prometheus/Alertmanager/blackbox config, alert rules, Grafana provisioning |
 | `monitoring/grafana/gen-homelab-overview.py` | Generator for the overview dashboard JSON |
+| `monitoring/grafana/gen-fleet-dashboards.py` | Generator for the network and disk dashboards (§7.1) |
+| `monitoring/gen-targets.py` | Generates the node_exporter target list from the inventories (§4.1) |
 | `ansible/node-exporter/` | Inventory + playbook that rolls node_exporter out to the fleet |
 
 ---
@@ -19,9 +21,9 @@ Config lives in [`greenbeanorg/homelab-automation`](https://github.com/greenbean
 ```
                           ┌──────────────────────── adams (10.79.20.112, VLAN 20) ───────────────────────┐
  node_exporter :9100 ───► │ Prometheus :9090 ──rules──► Alertmanager :9093 ──► alertmanager-ntfy ──► ntfy.sh ──► phone
- (15 hosts)               │      ▲   ▲   ▲                    │                                            │
+ (21 hosts)               │      ▲   ▲   ▲                    │                                            │
  PVE API :8006 ─pve-exp──►│      │   │   │                    └── Watchdog ──► healthchecks.io ──► phone   │
- NUT (pi2b) ─nut-exp─────►│      │   │   └── blackbox :9115 (HTTP / ICMP / DNS probes)                    │
+ NUT (3 UPSes) ─nut-exp──►│      │   │   └── blackbox :9115 (HTTP / ICMP / DNS probes)                    │
                           │      └── Grafana :3000 (provisioned "Homelab Overview")                        │
                           └─────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -102,17 +104,31 @@ docker compose up -d
 
 ## 4. What is scraped
 
-### 4.1 node_exporter — 16 hosts
+### 4.1 node_exporter — 21 hosts
 
-Targets are in `prometheus/targets/node.yml` (file service discovery — edits apply without a
+Targets are in `prometheus/targets/node.yml` (file service discovery — changes apply without a
 reload). Each target sets `instance` to the hostname so dashboards and alerts read cleanly.
+
+**The file is generated; don't edit it by hand.** `gen-targets.py` builds it from every host in
+`ansible/node-exporter/inventory.yml`, plus hosts tagged `monitor: [node]` in
+`dns/extra-hosts.yml` (those whose exporter was installed another way: OPNsense, TrueNAS, adams).
+The same inventories feed DNS, so a new host is described once.
+
+```bash
+monitoring/gen-targets.py           # regenerate after changing an inventory
+monitoring/gen-targets.py --check   # exit 1 with a diff if node.yml is stale
+```
+
+A pre-commit check runs `--check` and blocks a commit where the two disagree.
 
 | Host | Address | OS / arch | Install method |
 |---|---|---|---|
-| swearengen, wu, garrett | 10.79.10.5 / .10 / .25 | Proxmox (Debian) amd64 | Ansible, pinned upstream release |
+| swearengen, wu, dority, garrett | 10.79.10.5 / .10 / .20 / .25 | Proxmox (Debian) amd64 | Ansible, pinned upstream release |
 | merrick, farnum, ellsworth | 10.79.20.80 / .110 / .111 | Debian, Debian, Fedora | Ansible |
 | adams | 10.79.20.112 | Debian | `apt install prometheus-node-exporter` |
+| ns1, ns2 | 10.79.10.53 / .54 | Debian 13 LXC | Ansible |
 | pi2b | 10.79.20.101 | Raspberry Pi OS armv7 | Ansible |
+| odroidxu4, odroidc5 | 10.79.10.250 / .40 | ODROID boards (primary Pi-hole, office NUT server) | Ansible |
 | kk1 | 10.99.0.1 (WireGuard) | Ubuntu arm64 (OCI) | Ansible |
 | smith, langrishe, star, blazanov | 10.79.20.81–.84 | FreeBSD 15.1 (`role: skep`, not paged — §6.2) | Ansible → `pkg` |
 | utter | 10.79.10.15 | OpenBSD | Ansible → `pkg_add` |
@@ -144,7 +160,7 @@ NTP. With no collectors ticked the target still shows `up` but exports ~26 serie
 
 ### 4.2 Proxmox API — `pve-exporter`
 
-Per-guest CPU/memory/state and per-storage usage for all three hosts. Each host has a
+Per-guest CPU/memory/state and per-storage usage for all four hosts. Each host has a
 read-only API user; created from `merrick` in one loop, writing straight into `pve.yml` on
 `adams` so the secrets never hit a terminal:
 
@@ -162,7 +178,11 @@ The scrape job passes `__param_module` per target so each host uses its own toke
 
 ### 4.3 UPS — `nut-exporter`
 
-Reads NUT on `pi2b` (UPS `cyberpower`). The exporter only exports a short default variable
+One exporter reads all three UPSes ([UPS.md](UPS.md)): the sunroom UPS from `pi2b`, and both office
+UPSes from `odroidc5`. Each Prometheus target names the NUT server and UPS to ask, and sets
+`instance` (`pi2b-ups`, `office-apc`, `office-cyberpower`), so an alert says which one it's about.
+
+The exporter only exports a short default variable
 list; `NUT_EXPORTER_VARIABLES` in the compose file adds `battery.runtime`, `ups.load` and the
 voltages. Without it the runtime panel shows *No data* even though `upsc` reports it.
 
@@ -174,6 +194,7 @@ voltages. Without it the runtime panel shows *No data* even though `upsc` report
 | `blackbox_http_selfsigned` | `http_2xx_insecure` | Skep UI/API on smith, langrishe, star, blazanov `:8443` (labelled `role: skep`, not paged — §6.2) |
 | `blackbox_icmp` | `icmp` | CRS310, EAP610, SG108E, nuttal (things without an exporter) |
 | `blackbox_dns` | `dns_local` | Both Pi-holes, querying `swearengen.greenbean.org` and checking the answer is `10.79.10.5` |
+| `blackbox_dns_auth` | `dns_auth_soa` | ns1 and ns2, asked directly for the zone's SOA. A probe through a Pi-hole can be answered from its cache during an outage |
 
 - Blackbox runs as `nobody`; the compose file sets `net.ipv4.ping_group_range` so ICMP works
   unprivileged instead of running the container as root.
@@ -276,14 +297,14 @@ Monitoring needed paths from VLAN 20 into the management network. Rather than ke
 | # | Proto | Source | Destination | Port | Purpose |
 |---|---|---|---|---|---|
 | 4 | any | SERVERS net | **! `mgmt_net`** | any | SERVERS to anywhere except MGMT |
-| 5 | TCP | 10.79.20.112 | `mgmt_net` | `monitoring_ports` | adams: node_exporter + PVE API |
+| 5 | TCP | 10.79.20.112 | `mgmt_net` | `monitoring_ports` | adams: node_exporter, PVE API and NUT |
 | 6 | any | 10.79.20.80 | `mgmt_net` | any | merrick: Ansible/Terraform control node |
 | 7 | TCP/UDP | SERVERS net | `pihole_servers` | 53 | DNS to the Pi-holes |
 | 8 | TCP | `kuma_host` | `pihole_servers` | `web_ports` | Kuma `picheck.sh` → Pi-hole API |
 | 9 | ICMP | `kuma_host` | `mgmt_net` | — | Kuma pings MGMT gear |
 | 10 | ICMP | 10.79.20.112 | `mgmt_net` | — | adams: blackbox pings |
 
-Aliases: `mgmt_net` = `10.79.10.0/24` (Network); `monitoring_ports` = 9100, 8006;
+Aliases: `mgmt_net` = `10.79.10.0/24` (Network); `monitoring_ports` = 9100, 8006, 3493;
 `web_ports` = 80, 443; `pihole_servers` = .250, .249; `kuma_host` = 10.79.20.111.
 Because rule 4 never matches MGMT, the specific rules work in any order.
 
@@ -308,8 +329,12 @@ nc -zv -w3 10.79.10.5 22                                     # from adams: must 
 | Alert | Expression (summary) | For | Severity |
 |---|---|---|---|
 | TargetDown | `up == 0` | 5m | critical — summary says *scrape failing* |
-| ProbeFailed | `probe_success == 0` | 3m | critical |
+| ProbeFailed | `probe_success == 0` (except the direct DNS probes) | 3m | critical |
+| DNSAuthServerDown | ns1 or ns2 fails its SOA check | 2m | critical |
+| DNSAuthAllDown | both fail | 1m | critical |
+| DNSSerialMismatch | ns1 and ns2 serve different zone serials | 15m | warning |
 | DiskSpaceLow | < 15 % free (real filesystems only) | 15m | warning |
+| TankSpaceLow | `tank` pool < 15 % free, against the pool's real size | 15m | warning |
 | DiskWillFillIn24h | `predict_linear(avail[6h], 24h) < 0` | 30m | warning |
 | UPSOnBattery | `network_ups_tools_ups_status{flag="OB"} == 1` | 1m | critical |
 | UPSBatteryLow | charge < 50 % | 2m | critical |
@@ -321,6 +346,9 @@ nc -zv -w3 10.79.10.5 22                                     # from adams: must 
 | ResticCheckMetricsMissing | `absent(...{task="check"})` | 8d | warning |
 | ResticJobFailed | `restic_job_last_exit_code != 0` | 1m | critical |
 | ResticPruneFailed | `restic_prune_last_exit_code != 0` | 1m | warning |
+| CPUHot | hottest CPU sensor > 85 °C | 10m | warning |
+| HardDriveHot | hottest hard drive > 50 °C | 30m | warning |
+| NVMeHot | > 75 °C | 10m | warning |
 | ZfsPoolNotOnline | `node_zfs_zpool_state{state="online"} == 0` | 1m | critical |
 | Watchdog | `vector(1)` — always firing | — | none |
 
@@ -379,8 +407,9 @@ resolved on their own — proving the cron path writes metrics end to end.
 ### 6.3 Dead-man's switch
 
 The Watchdog is always firing, so while Prometheus → rule evaluation → Alertmanager all work,
-healthchecks.io gets a ping every minute. Check `greenbeanorg-alertmanager`: period 1 min,
-grace 5 min. If `adams`, `swearengen`, Prometheus or Alertmanager dies, the pings stop and
+healthchecks.io gets a ping every one to two minutes. Check `greenbeanorg-alertmanager`: period
+2 min, grace 5 min. (A 1-minute period kept flipping to "late", because Alertmanager only re-sends
+on its own group interval.) If `adams`, `swearengen`, Prometheus or Alertmanager dies, the pings stop and
 healthchecks.io notifies the phone from outside the house.
 
 **Tested 2026-12-10:** `docker compose stop alertmanager` → notification after the grace
@@ -435,9 +464,10 @@ cd ~/git/homelab-automation/monitoring/grafana
   `max by (instance) (probe_success)`), so a label change on a target does not split its row in
   two for the length of the time range.
 
-Sections, top to bottom: ANSI banner → at-a-glance tiles (hosts, targets down, alerts firing
-excluding Watchdog, probes failing, guests running, UPS power/battery/runtime) → WAN
-throughput, UPS load, UPS input voltage → backups & storage tiles (time since last successful
+Sections, top to bottom: ANSI banner with at-a-glance tiles (hosts, targets down, alerts firing
+excluding Watchdog, probes failing, guests running) → WAN throughput, UPS load, UPS input voltage →
+one row per UPS (power, battery, runtime, load, approximate watts) → temperatures (CPU per host,
+hottest `tank` drive, hottest NVMe) → backups & storage tiles (time since last successful
 backup and check, backup duration, prune result, `tank` pool state, `kk1` disk) → host table (OS, status, CPU/memory/root-disk LCD
 gauges, load, uptime; host name links to Node Exporter Full) → Proxmox guests table →
 Proxmox storage bars → 30-day disk-fill forecast → per-host CPU strip → probe timeline,
@@ -461,13 +491,31 @@ Design choices:
 - `allowUiUpdates` is on: experiment in the UI, then export the JSON back into the repo — the
   file wins on the next reload.
 
+### 7.1 Network and disk dashboards
+
+`gen-fleet-dashboards.py` builds two more: **Homelab Network** and **Homelab Disks**. Node Exporter
+Full shows one machine in depth. These show every host, VM and container on one page, to answer
+"what's using the network?" or "what's filling up?". Machine figures come from node_exporter, guest
+figures from the Proxmox API.
+
+```bash
+python3 gen-fleet-dashboards.py provisioning/dashboards/json /tmp/chk-fleet.yml
+```
+
+**ZFS needed a constant.** A ZFS dataset reports its own data plus the pool's free space as its
+"size", so `DiskSpaceLow` can look healthy on every dataset while the pool runs out. The pool's real
+size is written into the generator and the `TankSpaceLow` rule. Change both if the pool grows.
+
+**Temperatures skip containers.** An LXC reports its host's sensors, so every reading and alert would
+appear twice.
+
 ---
 
 ## 8. Operations
 
 | Task | How |
 |---|---|
-| Add a host | Add to `ansible/node-exporter/inventory.yml` + `prometheus/targets/node.yml`; collect its host key; run the playbook with `--limit` |
+| Add a host | Add it to `ansible/node-exporter/inventory.yml` with a `monitor_role`; collect its host key; run the playbook with `--limit`; run `monitoring/gen-targets.py`; commit both files; `git pull` on `adams` |
 | Upgrade node_exporter | Bump `ne_version` in `site.yml`; `ansible-playbook ... --limit linux`; BSD/OPNsense follow their package repos |
 | Change Prometheus config/rules | Edit on `merrick`, push; on `adams`: `git pull`, `promtool check config`, `curl -X POST localhost:9090/-/reload` |
 | Change Alertmanager config | Same, then `amtool check-config` and `docker compose exec alertmanager wget -qO- --post-data= http://localhost:9093/-/reload` |
@@ -546,8 +594,6 @@ demoted the rarely-opened app, and Firebase delivery was deferred by Doze. Fix: 
 - **Same failure domain.** Prometheus (`adams`) and Kuma (`ellsworth`) both run on `swearengen`.
   The Watchdog covers detection, but the long-term plan is to move Kuma to `kk1` as an external
   vantage point (home WAN, tunnel and public-site checks).
-- **Kuma's dead-man's switch** moves from the XU4 to the ODROID-C5 once the C5 is installed in
-  the office for UPS/NUT duty, so it no longer shares a switch with `swearengen`.
 - Rotate the `greenbeanorg-kuma-reachable` check UUID.
 - Not scraped yet: the k3s VMs on `garrett`, `hearst` (often stopped), `nuttal`/HAOS.
 - Skep nodes are deliberately not paged (§6.2). While they are powered off the dashboard's

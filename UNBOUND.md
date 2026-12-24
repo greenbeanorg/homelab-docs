@@ -8,7 +8,7 @@ designed not to share one.
 
 - **Primary:** Unbound on the ODROID-XU4 host, `127.0.0.1:5335` — reached from the
   Pi-hole container via `network_mode: host`, no plumbing required
-- **Secondary:** Unbound inside LXC 1000 on `wu`, same port
+- **Secondary:** Unbound inside LXC 108 on `dority`, same port
 - **Install method:** `apt`, both sides — narrows the install-method asymmetry flagged
   in [DNS.md §7](DNS.md#7-known-limitations) rather than adding a third method
 - **Date:** August 2026
@@ -57,7 +57,7 @@ ssh pihole
 sudo apt update && sudo apt install -y unbound unbound-anchor dns-root-data
 ```
 
-**Secondary — inside LXC 1000 on `wu`:**
+**Secondary — inside LXC 108 on `dority`:**
 
 ```bash
 ssh wu

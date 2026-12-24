@@ -38,10 +38,10 @@ rather than assumed.
 ## 2. Architecture
 
 ```
-clients ──► Pi-hole x2 (filtering)        10.79.10.250 (XU4, Docker)   10.79.10.249 (LXC on wu)
+clients ──► Pi-hole x2 (filtering)        10.79.10.250 (XU4, Docker)   10.79.10.249 (LXC on dority)
               │
               ├─ greenbean.org + 3 reverse zones ──► ns1 10.79.10.53  PowerDNS 5.1, SQLite   (LXC 104, swearengen)
-              │                                     ns2 10.79.10.54  BIND 9 secondary       (LXC 105, wu)
+              │                                     ns2 10.79.10.54  BIND 9 secondary       (LXC 105, dority)
               └─ everything else ─────────────────► Unbound (local recursive resolver, as before)
 
 PowerDNS-Admin (ellsworth 10.79.20.111:9191) ──API──► ns1 ──NOTIFY + AXFR/IXFR, TSIG──► ns2
@@ -50,7 +50,7 @@ PowerDNS-Admin (ellsworth 10.79.20.111:9191) ──API──► ns1 ──NOTIFY
 | | ns1 (primary) | ns2 (secondary) |
 |---|---|---|
 | Software | PowerDNS Authoritative 5.1 (PowerDNS repo), SQLite backend | BIND 9 (Debian 13 package) |
-| Host | Debian 13 LXC 104 on swearengen | Debian 13 LXC 105 on wu |
+| Host | Debian 13 LXC 104 on swearengen | Debian 13 LXC 105 on dority (on wu until 2026-12-23) |
 | Size | 1 core, 512 MB | 1 core, 512 MB |
 | Address | 10.79.10.53 (MGMT, untagged) | 10.79.10.54 (MGMT, untagged) |
 
@@ -367,8 +367,10 @@ holds the ns1 API URL and key) and served its login page with the user and setti
 
 ## 9. Known limitations and next steps
 
-- ns2 is on `wu` for now, next to OPNsense; it moves to a new small node when that is built
-  (new container at the same address, then a fresh transfer — it holds no unique data).
+- ns2 and the secondary Pi-hole both run on `dority`, so losing that host costs both secondaries
+  at once. Each primary is on different hardware. ns2 moved there from `wu` on 2026-12-23, by
+  backup and restore at the same address; afterwards its serial matched ns1 and a TSIG transfer
+  succeeded.
 - With both authoritative servers down, internal names fail after client timeouts rather than
   quickly (dnsmasq returns no SERVFAIL). Accepted: the alerts fire within minutes.
 - With ns1 down, PowerDNS-Admin hangs about 30 s per request (its API connect timeout) and

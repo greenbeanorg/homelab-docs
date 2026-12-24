@@ -165,6 +165,11 @@ A failed copy stops the script before the restore, so the previous good copy
 survives. The script was tested against simulated hosts, then run twice for
 real. The second run was the cutover copy.
 
+The script is
+[`router-host/router-host-refresh.sh`](https://github.com/greenbeanorg/homelab-automation/blob/master/router-host/router-host-refresh.sh)
+in homelab-automation. The published copy reads the network cards' settings from the
+live router instead of having the WAN MAC written into it.
+
 ---
 
 ## 6. The cutover
