@@ -18,7 +18,8 @@ it from nothing.
 ### System Automation
 | Doc | Covers |
 | --- | --- |
-| [homelab-automation](https://github.com/greenbeanorg/homelab-automation) (separate repo) | A Terraform + Ansible pipeline that provisions a 3-node k3s cluster, a PostgreSQL host, and an Icinga2 monitoring host on a single Proxmox node (garrett), deploys a real Flask + Postgres app to the cluster, exposes it publicly over TLS via a reverse proxy on a separate cloud host, and monitors the whole thing — all from code. |
+| [homelab-automation](https://github.com/greenbeanorg/homelab-automation) (separate repo) | The code behind many of these runbooks: Ansible for DNS, firewall policy and patching, the Prometheus/Grafana stack, backups, Kea DHCP HA, and a Terraform + Ansible build of a k3s cluster running a small web app |
+| [ROLLING-PATCH-CANARY-2026-12.md](ROLLING-PATCH-CANARY-2026-12.md) | Rolling OS patches behind HAProxy with Ansible: one canary, then growing batches, with a load-balancer drain and a health check per server. Tested by breaking the canary on purpose: the run stopped at one server with 0 of 453 requests failed, and a pre-check then cut detection from 36 s to 2.5 s |
 | [TERRAFORM-PROXMOX-FIRST-APPLY-2026-09.md](./TERRAFORM-PROXMOX-FIRST-APPLY-2026-09.md) | First Terraform + Proxmox LXC provisioning pass from dority; covers cert/hostname drift and API token permission scoping gotchas |
 | [LAB-POWER-CYCLE-ANSIBLE-2026-12.md](LAB-POWER-CYCLE-ANSIBLE-2026-12.md) | Ansible playbooks that power a nested Proxmox HA lab off and on in dependency order, with quorum and NFS checks. Measured at 1 m 06 s down and 2 m 43 s up |
 
@@ -35,7 +36,7 @@ it from nothing.
 ### Monitoring
 | Doc | Covers |
 | --- | --- |
-| [MONITORING.md](MONITORING.md) | Prometheus/Alertmanager/Grafana fleet monitoring, SERVERS→MGMT segmentation, Watchdog dead-man's switch |
+| [MONITORING.md](MONITORING.md) | Prometheus/Alertmanager/Grafana for 21 hosts: targets generated from the Ansible inventories, alerts for DNS, UPSes, temperatures, disks and backups, SERVERS→MGMT segmentation, Watchdog dead-man's switch |
 | [UPTIME-KUMA.md](UPTIME-KUMA.md) | Declarative availability monitoring — monitors defined in YAML and reconciled into Uptime Kuma by a Python script, so the monitor set is version-controlled rather than click-configured |
 
 ### Networking
@@ -44,6 +45,7 @@ it from nothing.
 | [VLAN-SEGMENTATION.md](VLAN-SEGMENTATION.md) | Migration of greenbean.org from a flat 10.x.x.N/24 to a segmented VLAN network on 10.79.x.x. Covers the CRS310, a new TL-SG108E access switch, OPNsense, both Proxmox hosts, and the EAP610 AP.
 | [DNS.md](DNS.md) | Redundant Pi-hole resolvers in separate failure domains, advertised by Kea DHCPv4 option 6 — address-space layout, Teleporter parity, the static-host audit procedure, and the failure modes DHCP resolver lists actually have |
 | [AUTHORITATIVE-DNS.md](https://github.com/greenbeanorg/homelab-docs/blob/main/AUTHORITATIVE-DNS.md) | PowerDNS primary and BIND secondary for internal names behind the Pi-holes: built by Ansible, TSIG transfers, records from the inventories, failure-tested failover, direct probes, tested backups |
+| [DNS-ENFORCEMENT.md](DNS-ENFORCEMENT.md) | Forcing all client DNS through the Pi-holes with an Ansible role over the OPNsense API: redirect plain DNS, block DNS over TLS and HTTPS, read back what the firewall stored, test with live traffic, and back out on failure. Includes the API that answered "saved" while dropping a field |
 | [ROUTER-HOST-REBUILD-2026-12.md](ROUTER-HOST-REBUILD-2026-12.md) | Rebuilding the Proxmox host under the live OPNsense router with a rehearsed cutover: the new NVMe built and tested in advance inside a VM through PCI passthrough, the live router cloned and test-booted in isolation, a self-checking cutover script, and an untouched rollback drive. Planned at 1 to 2 hours, done in 6.5 minutes |
 | [ODROID-XU4.md](ODROID-XU4.md) | Rebuilding the DNS host off an orphaned Hardkernel vendor kernel onto maintained Armbian — why a release upgrade was rejected, U-Boot's fixed-filename boot flow, and the eMMC reflash with a rollback path |
 | [PIHOLE-DOCKER.md](PIHOLE-DOCKER.md) | First-build procedure for the primary Pi-hole container on bare Armbian — freeing :53 from systemd-resolved, armhf image constraints, compose layout, and the initial Teleporter import |
@@ -59,7 +61,8 @@ it from nothing.
 | [TRUENAS.md](TRUENAS.md) | 30 TB storage migration — mdadm RAID5 → TrueNAS SCALE / ZFS RAIDZ1, with PCIe SATA controller passthrough, pool and dataset design, and dual SMB/NFS shares under a unified identity |
 | [SMART-DOCTOR.md](SMART-DOCTOR.md) | Using smartmontools to establish a base health for the 4 x 10TB NAS drives.
 | [TRUENAS-UPS-REPORTING.md](TRUENAS-UPS-REPORTING.md) | Why the TrueNAS reporting page stays blank when NUT runs in netclient mode (NAS-132924) — the charts.d module that assumes a local `upsd`, a config override that fixes it without touching the immutable rootfs, and an init script to survive OS upgrades |
-| [UPS.md](UPS.md) | UPS monitoring via NUT, primary relocated to a dedicated Pi 2B with staggered shutdown ordering across three hosts (TrueNAS first, swearengen last) |
+| [UPS.md](UPS.md) | Three UPSes on two small NUT servers (a Pi 2B and an ODROID-C5), with ordered shutdowns for every Proxmox host, the NAS and the primary Pi-hole |
+| [PROXMOX-THIN-POOL-DISCARD-2026-12.md](PROXMOX-THIN-POOL-DISCARD-2026-12.md) | Why a router VM using 8 GB took up 114 GB of a Proxmox thin pool, and the disk option plus trim that took it from 89% to 8.9%, with a script to find the same problem on every host |
 
 ### Labs
 | Doc | Covers |
@@ -68,6 +71,7 @@ it from nothing.
 | [KEA-MCP-SERVER.md](KEA-MCP-SERVER.md) | A read-only MCP server that lets an AI assistant query the Kea lab — Python on the official MCP SDK 2.x, used from Claude Code over stdio, with three tools: lease lookup that decodes option 82 circuit-id and remote-id from the lease's stored relay info, pool utilization that reports the out-of-pool-reservation caveat alongside the numbers, and service health. Open-source Kea cannot authorize individual API commands, so read-only is enforced by a five-command allowlist in code, a firewalld zone that admits one host to the API, and a JSON-lines audit log of every call — plus the firewalld source-binding precedence problem that blocked SSH on the way in |
 | [KEA-DHCP-HA.md](KEA-DHCP-HA.md) | Hot-standby Kea DHCPv4 pair: clone, HA config, relay to both peers, scripted failover test with measured timings |
 | [VSPHERE-NESTED-LAB.md](VSPHERE-NESTED-LAB.md) | A two-host vSphere 8 cluster nested on Proxmox, evaluation mode only — virtual hardware ESXi actually has drivers for, one CPU model across Comet Lake and Kaby Lake hosts so vMotion works without EVC, VCSA deployed by the CLI installer from a JSON template with prompted passwords, inventory and a distributed switch built with `govc`. Shared-nothing vMotion, then an NFSv3 datastore from a disposable Rocky Linux server and shared-storage vMotion at zero packet loss; vSphere HA tested by hard-stopping a host — failure detected in 18 s, VM restarted on the survivor, with NFSv3 lock expiry traced as most of the restart time. Templates and linked clones, a cold VMware → Proxmox migration with the native ESXi importer, and the nested limits that don't move: an XSAVE guest panic that can't be fixed one layer down, and no EVC mode on nested hosts |
+| [VMWARE-TO-PROXMOX-ROCKY-2026-12.md](VMWARE-TO-PROXMOX-ROCKY-2026-12.md) | Moving a Rocky Linux 9 VM from ESXi to Proxmox by hand: disk copy and import with timings, an initramfs with no virtio driver, recovery through the rescue entry, a network profile tied to the old interface name, and how to prevent both before the move |
 | [TRIXIE-PVE8-TO-PVE9-UPGRADE-2026-12.md](TRIXIE-PVE8-TO-PVE9-UPGRADE-2026-12.md) | A desktop PC turned standalone Proxmox host, installed on the end-of-life 8.4 on purpose and upgraded in place to 9.3.1 — bringing 8.4 current first, CPU microcode from `non-free-firmware`, a `pve8to9` FAIL on the systemd-boot meta-package fixed only after confirming the machine boots through shim and GRUB, Trixie repos in deb822 `.sources` format with per-repo `Signed-By`, and a 599-package upgrade in 3 m 56 s. Includes an honest write-up of a chrony `Type=notify` failure between the upgrade and the reboot: three causes ruled out, one left unproven, resolved by the reboot |
 
 ### Additional projects
