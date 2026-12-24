@@ -15,7 +15,7 @@ on another host, so the outage was only the hardware swap.
 | Proxmox install, updates, config | During the outage | The day before, router up |
 | Router VM restore | During the outage | Beforehand, router up |
 | First boot of the restored router | During the outage | Tested the day before, isolated |
-| Routing outage | 1 to 2 hours, estimated | Under 15 minutes |
+| Routing outage | 1 to 2 hours, estimated | 6.5 minutes, measured by Prometheus |
 | Way back | Old drive | Old drive, untouched |
 
 - **Hosts:** `wu` (ODROID-H3, router), `dority` (HP EliteDesk 800 G4 Mini)
