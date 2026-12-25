@@ -22,6 +22,10 @@ Configs, deploy tooling and the failover test live in
 HA state is also exposed read-only through the `ha_status` tool added to the
 [Kea MCP server](KEA-MCP-SERVER.md) in version 0.3.0 (§8).
 
+> **About the name `dority`:** in this document it is a Debian VM that was the control
+> host at the time. It was retired on 2026-12-19, and the name now belongs to a Proxmox
+> host.
+
 ---
 
 ## 1. Topology
