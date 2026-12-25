@@ -48,7 +48,7 @@ how to rebuild it.
 | Runbook | What it covers |
 | --- | --- |
 | [TRUENAS](TRUENAS.md) | Replacing an mdadm RAID5 array with ZFS on TrueNAS SCALE |
-| [RESTIC-BACKUP](RESTIC-BACKUP.md) | Off-site backups to a cloud host over WireGuard, with scheduled verification |
+| [RESTIC-BACKUP](RESTIC-BACKUP.md) | Off-site backups to a cloud host over WireGuard, with a tested restore and phone alerts |
 | [RESTIC-KK1-DISK-FULL-2026-12](RESTIC-KK1-DISK-FULL-2026-12.md) | **Resolved.** A scratch directory filled the backup host; 93.5 GiB reclaimed and the cause fixed |
 | [PROXMOX-THIN-POOL-DISCARD-2026-12](PROXMOX-THIN-POOL-DISCARD-2026-12.md) | Why an 8 GB router VM took up 114 GB, and the fix that cut the pool from 89% to 8.9% |
 | [SMART-DOCTOR](SMART-DOCTOR.md) | Baseline health checks for the NAS drives |
@@ -68,6 +68,7 @@ how to rebuild it.
 
 | Runbook | What it covers |
 | --- | --- |
+| [VM-OR-HYPERVISOR-2026-12](VM-OR-HYPERVISOR-2026-12.md) | A slow VM on a healthy-looking host: finding CPU contention and a forgotten disk limit (lab) |
 | [SWEARENGEN-VMBR0-INTRA-BRIDGE-FORWARDING-BUG-2026-09](SWEARENGEN-VMBR0-INTRA-BRIDGE-FORWARDING-BUG-2026-09.md) | **Resolved, and a correction.** A "bridge bug" that was really a guest with a /32 prefix |
 | [SWEARENGEN-USB-CONTROLLER-HANG-2026-09](SWEARENGEN-USB-CONTROLLER-HANG-2026-09.md) | **Resolved.** A full hypervisor hang traced to a USB controller shared with the UPS |
 | [PVE-HARDWARE-WATCHDOG](PVE-HARDWARE-WATCHDOG.md) | Moving hosts to a hardware watchdog after a silent lockup. Done on two hosts; `wu` is next |
