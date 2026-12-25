@@ -14,7 +14,7 @@ how to rebuild it.
 | **[Internal DNS](AUTHORITATIVE-DNS.md)** | Losing one of two nameservers broke lookups in testing. After the fix, 69 of 69 were answered |
 | **[Rolling patches](ROLLING-PATCH-CANARY-2026-12.md)** (lab) | The first server was broken on purpose. The run stopped there, with 0 of 453 requests failed |
 | **[The "bridge bug" that wasn't](SWEARENGEN-VMBR0-INTRA-BRIDGE-FORWARDING-BUG-2026-09.md)** | A wrong diagnosis, how it was caught, and the real cause |
-| **[Storage migration](TRUENAS.md)** and **[backups](RESTIC-BACKUP.md)** | 30 TB moved from mdadm to ZFS, then backed up off-site with scheduled verification |
+| **[Storage migration](TRUENAS.md)** and **[backups](RESTIC-BACKUP.md)** | An mdadm RAID5 array replaced with ZFS RAIDZ1 (4 × 10 TB). Important data is backed up off-site, with scheduled verification |
 | **[vSphere HA](VSPHERE-NESTED-LAB.md)** (lab) | A host was hard-stopped. The failure was detected in 18 s and the VM restarted on the other host |
 
 ---
@@ -47,7 +47,7 @@ how to rebuild it.
 
 | Runbook | What it covers |
 | --- | --- |
-| [TRUENAS](TRUENAS.md) | Moving 30 TB from mdadm RAID5 to ZFS on TrueNAS SCALE |
+| [TRUENAS](TRUENAS.md) | Replacing an mdadm RAID5 array with ZFS on TrueNAS SCALE |
 | [RESTIC-BACKUP](RESTIC-BACKUP.md) | Off-site backups to a cloud host over WireGuard, with scheduled verification |
 | [RESTIC-KK1-DISK-FULL-2026-12](RESTIC-KK1-DISK-FULL-2026-12.md) | **Resolved.** A scratch directory filled the backup host; 93.5 GiB reclaimed and the cause fixed |
 | [PROXMOX-THIN-POOL-DISCARD-2026-12](PROXMOX-THIN-POOL-DISCARD-2026-12.md) | Why an 8 GB router VM took up 114 GB, and the fix that cut the pool from 89% to 8.9% |
