@@ -93,8 +93,7 @@ how to rebuild it.
 | Runbook | What it covers |
 | --- | --- |
 | [PLEX-LXC-GPU-MIGRATION](PLEX-LXC-GPU-MIGRATION.md) | Moving Plex from a VM to a container with GPU transcoding |
-| [NETBOX](NETBOX.md) | NetBox, PostgreSQL and Valkey in Docker Compose |
-| [NETBOX-INVENTORY](NETBOX-INVENTORY.md) | Filling NetBox from a YAML file with a script |
+| [NETBOX](NETBOX.md) | A record of addresses, hardware, guests and cables, compared with the live network every day |
 | [CPU-GOVERNOR-POWERSAVE](CPU-GOVERNOR-POWERSAVE.md) | Keeping the CPU governor on `powersave` across the Proxmox hosts |
 
 ---
