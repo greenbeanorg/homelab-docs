@@ -1,6 +1,7 @@
 # Proxmox Cluster Design — swearengen / garrett / wu
 
-**Status:** DRAFT / theorycraft — design brainstorm, nothing here is executed or committed
+**Status:** Design proposal. Not built.  
+**Note:** The hosts and guests are described as they were on 2026-10-15, and some have changed since
 **Started:** 2026-10-15
 **Scope:** Converting three standalone Proxmox VE 9.2 hosts into a cluster with ZFS replication and selective HA, plus a dedicated Proxmox Backup Server
 
@@ -11,7 +12,6 @@
 - One management plane (UI/API) across all home Proxmox hosts
 - Live migration for maintenance (kernel updates without guest downtime)
 - HA restart of selected guests after a node failure
-- Portfolio value: a documented cluster build with quorum design, replication, and backup strategy is a recognizable production pattern
 
 Non-goals for now: Ceph on bare metal, HA for everything, 10GbE.
 
@@ -108,7 +108,7 @@ The cluster has about 96 GB RAM in total, and swearengen is already near full. T
 If the WAN handoff comes from the MikroTik `bridge-wan` as copper:
 1. Add a second port to `bridge-wan`, keeping it as its own bridge with no VLAN filtering per the existing hardware requirement.
 2. Cable that port to a spare NIC on another node and create an identical `vmbr1` there.
-3. OPNsense can then migrate manually. The cloned BGW320 WAN MAC lives in the VM config, so it moves with it.
+3. OPNsense can then migrate manually. The WAN MAC address lives in the VM config, so it moves with it.
 
 OPNsense remains **manual migration only**, never HA.
 
@@ -136,7 +136,6 @@ OPNsense remains **manual migration only**, never HA.
 - [ ] **Third vote:** wu vs QDevice on the ODROID-C5 / pi2b.
 - [ ] Replication interval (e.g. 5 vs 15 min) vs 1GbE link load.
 - [ ] Whether farnum's iGPU and NFS setup is worth replicating on garrett.
-- [ ] WAN provider (AT&T 300/300 vs Wire 3 1000/1000). This changes the `bridge-wan` and ONT-stick picture.
 
 ---
 
@@ -207,4 +206,4 @@ OPNsense remains **manual migration only**, never HA.
 
 ## 9. Changelog
 
-- 2026-10-15 — Initial theorycraft draft from host inventory dumps of swearengen, wu, garrett
+- 2026-10-15 — Initial draft from host inventory dumps of swearengen, wu, garrett

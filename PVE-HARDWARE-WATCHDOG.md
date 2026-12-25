@@ -1,8 +1,14 @@
 # Proxmox Hardware Watchdog: iTCO Instead of softdog — 2026-12
 
-**Status: 2 of 3 hosts done; `wu` pending reboot (scheduled 2026-12-05).**
+**Status, 2026-12-24: done on `garrett` and `swearengen`. `wu` is still on softdog.**
 
-Every Proxmox host in the lab was running with a watchdog that could not
+`wu`'s reboot, first planned for 2026-12-05, didn't happen. The host was then
+rebuilt on a new drive on 2026-12-24
+([ROUTER-HOST-REBUILD-2026-12.md](ROUTER-HOST-REBUILD-2026-12.md)), and the
+watchdog change was held back to limit what changed that day. It's the next
+step for `wu`.
+
+Every Proxmox host in the lab at the time was running with a watchdog that could not
 recover it from the failure it most needed to recover from: a hard kernel
 lockup. Two hosts had PVE's default **softdog**, which runs inside the kernel
 and dies along with it. The third, `swearengen`, had a systemd watchdog
@@ -251,18 +257,17 @@ standalone `watchdog` package: installing it tries to remove `proxmox-ve`.
 | --- | --- | --- | --- | --- | --- | --- |
 | `garrett` | Intel, i915 iGPU | iTCO v4 | softdog via `watchdog-mux` | iTCO via `watchdog-mux` ✅ | ✅ | 2026-12-04 |
 | `swearengen` | i5-10600K | iTCO v6 | softdog held by systemd, `watchdog-mux` failing | iTCO via `watchdog-mux` ✅ | not yet | 2026-12-04 |
-| `wu` | ODROID-H3 (N5105) | iTCO v6 | softdog via `watchdog-mux` | config staged, **reboot pending** | not yet | 2026-12-05 (scheduled) |
+| `wu` | ODROID-H3 (N5105) | iTCO v6 | softdog via `watchdog-mux` | softdog; iTCO **not yet enabled** on the rebuilt host | not yet | — |
 
-All three were also moved to kernel `7.0.14-32-pve` in the same reboot
-(`wu` on 2026-12-05).
+`garrett` and `swearengen` also moved to kernel `7.0.14-32-pve` in the same
+reboot.
 
-`wu` runs the OPNsense VM, so its reboot takes down internet and secondary
-DNS for the house. Before rebooting, confirm the guests that matter start
-on their own, and in the right order:
+`wu` runs only the OPNsense VM, so its reboot takes down the internet and
+routing between VLANs for the house. Before rebooting, confirm that OPNsense
+starts on its own:
 
 ```bash
 qm config 100 | grep -E 'onboot|startup'    # OPNsense: onboot 1, order=1
-pct config 1000 | grep -E 'onboot|startup'  # pihole2:  onboot 1, order=2
 proxmox-boot-tool kernel list | grep -i pin # nothing pinned
 ```
 
