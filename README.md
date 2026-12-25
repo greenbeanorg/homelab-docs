@@ -31,7 +31,7 @@ it from nothing.
 | [PIHOLE-KUMA-AUTH-OUTAGE.md](PIHOLE-KUMA-AUTH-OUTAGE.md) | Pi-hole v6 session-auth outage — root cause, Push monitor migration, session-leak fix |
 | [SWEARENGEN-VMBR0-INTRA-BRIDGE-FORWARDING-BUG-2026-09.md](SWEARENGEN-VMBR0-INTRA-BRIDGE-FORWARDING-BUG-2026-09.md) | Resolved — and a correction. Same-host VM-to-VM TCP failure originally diagnosed as a kernel/QEMU bridge bug; actual cause was a guest configured with a /32 prefix, sending all replies via the gateway. Documents why ping worked while TCP did not, why a dual-tap capture cannot distinguish "dropped by the bridge" from "forwarded elsewhere", and why the routing workaround succeeded for the wrong reason. |
 | [SWEARENGEN-USB-CONTROLLER-HANG-2026-09.md](SWEARENGEN-USB-CONTROLLER-HANG-2026-09.md) | **Resolved.** Root-cause runbook for a full hypervisor hang on swearengen (i5-10600K/48GB, primary Proxmox host) traced to a wedged USB controller shared between the UPS and other USB peripherals. Fix was moving the UPS off swearengen entirely — see UPS.md. Watchdog section corrected 2026-12-04 — see PVE-HARDWARE-WATCHDOG.md.
-| [PVE-HARDWARE-WATCHDOG.md](PVE-HARDWARE-WATCHDOG.md) | All three Proxmox hosts move from softdog to the Intel iTCO hardware watchdog. Triggered by a silent hard lockup on garrett. Covers why softdog can't recover a hard lockup, PVE's watchdog-mux running with or without HA, the module blacklist, a missing trailing newline that silently voided the config, and a systemd RuntimeWatchdogSec setting that had been locking watchdog-mux out on swearengen for a month. `wu` reboot pending 2026-12-05 |
+| [PVE-HARDWARE-WATCHDOG.md](PVE-HARDWARE-WATCHDOG.md) | Moving the Proxmox hosts from softdog to the Intel iTCO hardware watchdog. Triggered by a silent hard lockup on garrett. Covers why softdog can't recover a hard lockup, PVE's watchdog-mux running with or without HA, the module blacklist, a missing trailing newline that silently voided the config, and a systemd RuntimeWatchdogSec setting that had been locking watchdog-mux out on swearengen for a month. Done on two hosts; `wu` was rebuilt since and is next |
 
 ### Monitoring
 | Doc | Covers |
@@ -75,6 +75,11 @@ it from nothing.
 | [PROXMOX-HA-NESTED-LAB-2026-12.md](PROXMOX-HA-NESTED-LAB-2026-12.md) | A nested Proxmox HA cluster, built and then broken on purpose: shared NFS storage, watchdog fencing, and a move from three nodes to two plus a QDevice. A killed node cost a VM about 2 m 30 s, or 3 m 16 s when that node was also the HA master, with the logs showing where the time went |
 | [VMWARE-TO-PROXMOX-ROCKY-2026-12.md](VMWARE-TO-PROXMOX-ROCKY-2026-12.md) | Moving a Rocky Linux 9 VM from ESXi to Proxmox by hand: disk copy and import with timings, an initramfs with no virtio driver, recovery through the rescue entry, a network profile tied to the old interface name, and how to prevent both before the move |
 | [TRIXIE-PVE8-TO-PVE9-UPGRADE-2026-12.md](TRIXIE-PVE8-TO-PVE9-UPGRADE-2026-12.md) | A desktop PC turned standalone Proxmox host, installed on the end-of-life 8.4 on purpose and upgraded in place to 9.3.1 — bringing 8.4 current first, CPU microcode from `non-free-firmware`, a `pve8to9` FAIL on the systemd-boot meta-package fixed only after confirming the machine boots through shim and GRUB, Trixie repos in deb822 `.sources` format with per-repo `Signed-By`, and a 599-package upgrade in 3 m 56 s. Includes an honest write-up of a chrony `Type=notify` failure between the upgrade and the reboot: three causes ruled out, one left unproven, resolved by the reboot |
+
+### Design proposals
+| Doc | Covers |
+| --- | --- |
+| [PVE-CLUSTER-DESIGN-2026-10.md](PVE-CLUSTER-DESIGN-2026-10.md) | **Not built.** Joining three standalone Proxmox hosts into a cluster: where the third vote comes from, why the router stays out of HA, why local ZFS replication was chosen over Ceph and NFS, and a phased plan with backups first |
 
 ### Additional projects
 | Doc | Covers |
