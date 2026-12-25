@@ -12,6 +12,10 @@ On top of that: a circuit-id host reservation, a PostgreSQL lease backend, Kea's
 HTTP API with `lease_cmds` / `stat_cmds`, and a `perfdhcp` load test that found
 the server's saturation point and proved what limits it.
 
+> **About the name `dority`:** in this document it is a Debian VM that was the control
+> host at the time. It was retired on 2026-12-19, and the name now belongs to a Proxmox
+> host.
+
 ---
 
 ## 1. The plain-language version, first

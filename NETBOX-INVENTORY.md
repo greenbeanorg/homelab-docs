@@ -80,9 +80,10 @@ python3 netbox_sync.py               # apply
 - Real hostname for the remote Proxmox host (currently `remote-pve`) and
   the friend's-LAN Pi-hole VM (currently `friend-pihole`), once confirmed
 - Device serials/asset tags, if tracking those matters
-- VLANs — intentionally out of scope; the flat `10.x.x.0/24` is what's
-  live today, and the planned VLAN segmentation onto `10.79.x.x` is its
-  own pass once that renumbering actually happens
+- VLANs — out of scope for this first pass, which describes the old flat
+  network. The lab has since moved to `10.79.x.x`
+  ([VLAN-SEGMENTATION.md](VLAN-SEGMENTATION.md)), so the YAML needs a
+  matching update
 
 ## Quick reference
 

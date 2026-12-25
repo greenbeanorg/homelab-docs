@@ -36,8 +36,6 @@ before the hypervisor.
 
 ## 1. Design
 
-[#1-design](#1-design)
-
 ```text
 CyberPower UPS (USB)
         |
@@ -57,8 +55,6 @@ pi2b - Raspberry Pi 2B v1.1        10.79.20.101
 ```
 
 ### 1.1 Why this moved
-
-[#11-why-this-moved](#11-why-this-moved)
 
 The UPS's USB connection previously lived on `swearengen` itself. That board
 has exactly **one physical xHCI controller**, shared between the UPS, an
@@ -95,8 +91,6 @@ something you want your storage layer's clean-export window to depend on. See
 
 ## 2. Install and confirm detection — on `pi2b`
 
-[#2-install-and-confirm-detection](#2-install-and-confirm-detection)
-
 ```bash
 sudo apt update
 sudo apt install nut nut-server nut-client -y
@@ -115,8 +109,6 @@ lsusb
 ---
 
 ## 3. Driver
-
-[#3-driver](#3-driver)
 
 `/etc/nut/ups.conf`:
 
@@ -162,8 +154,6 @@ Expect battery charge, runtime, load, input voltage, and `ups.status: OL`.
 
 ## 4. Server
 
-[#4-server](#4-server)
-
 `/etc/nut/nut.conf`:
 
 ```ini
@@ -201,7 +191,7 @@ actually run as primary; every remote client — `swearengen` included — runs
 
 ## 5. Monitor
 
-[#5-monitor](#5-monitor) — configuration on `pi2b` itself
+Configuration on `pi2b` itself
 
 `/etc/nut/upsmon.conf`:
 
@@ -267,8 +257,6 @@ sudo systemctl enable --now nut-monitor
 
 ## 6. TrueNAS as a netclient
 
-[#6-truenas-as-a-netclient](#6-truenas-as-a-netclient)
-
 **System Settings → Services → UPS**, configured through the UI — TrueNAS
 middleware regenerates NUT config on its own schedule, so hand-editing
 `/etc/nut/` inside the VM gets silently reverted.
@@ -303,8 +291,6 @@ If power returns within the window, the timer cancels and nothing happens.
 ---
 
 ## 7. Verification
-
-[#7-verification](#7-verification)
 
 On `pi2b`:
 
@@ -359,8 +345,6 @@ resolution is coarse — treat the number as ±5%.
 
 ## 8. Caveats and known limitations
 
-[#8-caveats-and-known-limitations](#8-caveats-and-known-limitations)
-
 **The pull-the-plug test hasn't been done.** Communication-loss resilience is
 verified; the actual power-loss shutdown cascade is reasoned and configured,
 not observed. Configuration that has never fired under real conditions is
@@ -390,8 +374,6 @@ point at `10.79.20.101` — see
 ---
 
 ## 9. The office UPSes
-
-[#9-the-office-upses](#9-the-office-upses)
 
 Both office UPSes plug into one ODROID-C5 (`odroidc5`, `10.79.10.40`) by USB. The APC
 used to be on `wu`, read by `apcupsd`. As in the sunroom, no hypervisor owns a UPS's USB

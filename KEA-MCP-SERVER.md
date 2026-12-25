@@ -15,6 +15,10 @@ active and how full is the test pool?"*, Claude called two tools and answered co
 including that the pool's 1% "utilization" was an out-of-pool reservation, so the pool
 was actually empty.
 
+> **About the name `dority`:** in this document it is a Debian VM that was the control
+> host at the time. It was retired on 2026-12-19, and the name now belongs to a Proxmox
+> host.
+
 ---
 
 ## 1. The plain-language version, first

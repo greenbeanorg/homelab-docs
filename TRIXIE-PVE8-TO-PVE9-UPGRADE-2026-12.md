@@ -4,6 +4,10 @@
 The post-upgrade `pve8to9 --full` run reports 0 warnings and 0 failures, and
 time sync is confirmed.
 
+> **The host was retired on 2026-12-15,** the day after the upgrade. The PC went back
+> to Windows and now runs lab VMs under Hyper-V. The upgrade notes below still apply to
+> any Proxmox 8 host, and are written as they were at the time.
+
 `trixie` is a new standalone Proxmox host built from a desktop PC that was
 mostly sitting powered off. Proxmox VE 8 reached end of life on 2026-08-31,
 so installing 8.4 on purpose only made sense as a practice upgrade: install

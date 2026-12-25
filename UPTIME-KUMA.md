@@ -1,21 +1,28 @@
 # Uptime Kuma — Declarative Monitoring
 
-Availability monitoring for the lab, running in Docker on the M4 Mac. Monitors
+Availability monitoring for the lab, running in Docker on `ellsworth`. Monitors
 are **declared in `inventory.yaml`** and reconciled into Kuma by `kuma_sync.py`
 over the Socket.IO API, so the monitor set is version-controlled rather than
 click-configured.
 
-- **Monitoring host:** `abas-M4` — macOS, Docker Desktop, static IP **10.x.x.235**
+- **Monitoring host:** `ellsworth` — Fedora VM on `swearengen`, **10.79.20.111**
 - **Container:** `uptime-kuma`, image `louislam/uptime-kuma:2`, host port **3001**
-- **Repo path:** `~/homelab-monitoring/uptime-kuma`
-- **Dashboard:** `http://10.x.x.235:3001/dashboard`
-- **Date:** August 2026
+- **Install path:** `/opt/uptime-kuma`
+- **Code:** [`uptime-kuma/`](https://github.com/greenbeanorg/homelab-automation/tree/master/uptime-kuma) in homelab-automation
+- **Dashboard:** `http://10.79.20.111:3001/dashboard`
+- **Date:** August 2026, revised December 2026
+
+> **What changed since the first build.** Kuma started on a Mac running Docker
+> Desktop and moved to `ellsworth` at the end of August 2026. The sync method below is
+> the same. The Mac-only notes (macOS sleep in §9, the Docker Desktop crash in §10.1)
+> are kept as history. Two gaps have closed since: a dead-man's switch now watches
+> Kuma itself (§9), and the Pi-hole monitors in §5.2 were replaced by a push script
+> ([PIHOLE-KUMA-AUTH-OUTAGE.md](PIHOLE-KUMA-AUTH-OUTAGE.md)). Metrics and most alerting
+> are now in Prometheus ([MONITORING.md](MONITORING.md)); Kuma is the second opinion.
 
 ---
 
 ## 1. Architecture
-
-[#1-architecture](#1-architecture)
 
 ```
 inventory.yaml  ──►  kuma_sync.py  ──►  Socket.IO API  ──►  Uptime Kuma (Docker)
@@ -39,8 +46,6 @@ deletes. Monitors present in Kuma but absent from the inventory are reported as
 ---
 
 ## 2. Files
-
-[#2-files](#2-files)
 
 | File | Purpose | Tracked |
 | --- | --- | --- |
@@ -88,8 +93,6 @@ pip install -r requirements.txt
 
 ## 3. `inventory.yaml` schema
 
-[#3-inventoryyaml-schema](#3-inventoryyaml-schema)
-
 Structure is `site: → category: → [monitors]`. Site and category group the sync
 output only; they do not create Kuma tags or monitor groups.
 
@@ -111,7 +114,7 @@ site:
       expectedValue: value        # json-query only
 ```
 
-Current coverage — 12 monitors:
+Coverage at the first build — 12 monitors:
 
 | Category | Monitors |
 | --- | --- |
@@ -125,12 +128,10 @@ Current coverage — 12 monitors:
 
 ## 4. Operations
 
-[#4-operations](#4-operations)
-
 ### Run a sync
 
 ```bash
-cd ~/homelab-monitoring/uptime-kuma
+cd uptime-kuma      # in a clone of homelab-automation
 source .venv/bin/activate
 python kuma_sync.py --dry-run     # always first
 python kuma_sync.py               # apply
@@ -170,11 +171,7 @@ the commented Jellyfin placeholder for the pattern.
 
 ## 5. Service-specific notes
 
-[#5-service-specific-notes](#5-service-specific-notes)
-
 ### 5.1 Plex — `401 Request failed with status code 401`
-
-[#51-plex--401](#51-plex--401)
 
 Plex requires an auth token, passed as a header:
 
@@ -200,8 +197,6 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 ```
 
 ### 5.2 Pi-hole — `403 Request failed with status code 403`
-
-[#52-pi-hole--403](#52-pi-hole--403)
 
 Pi-hole v6 replaced the legacy `admin/api.php` with a session-authenticated REST
 API under `/api/*`. Endpoints return **403** without a valid session ID. Options,
@@ -230,8 +225,6 @@ curl -sS http://10.x.x.250/api/dns/blocking | jq .
 
 ### 5.3 AP — expected nightly downtime
 
-[#53-ap--expected-nightly-downtime](#53-ap--expected-nightly-downtime)
-
 **The AP is on a power timer.** It cuts around 22:00 and returns whenever the
 first person is up. Overnight `Down` events on this monitor are expected and are
 **not** a fault.
@@ -257,16 +250,12 @@ same subnet stay healthy; that points at the AP itself or its PoE feed.
 
 ### 5.4 Timeouts — `timeout of 48000ms exceeded`
 
-[#54-timeouts](#54-timeouts)
-
 Kuma's HTTP request timeout, normally seen when a target VM is powered off. If a
 **running** service reports this, check the VM before touching Kuma.
 
 ---
 
 ## 6. Notifications
-
-[#6-notifications](#6-notifications)
 
 Alerting is via **ntfy** push to phone. Configured in the Kuma UI, so it is UI-only
 state that must be recreated after a rebuild (§7) — the sync script does not manage
@@ -313,8 +302,6 @@ to swipe alerts away without reading them.
 
 ## 7. Rebuild from scratch
 
-[#7-rebuild-from-scratch](#7-rebuild-from-scratch)
-
 ```bash
 # 1. Container
 docker run -d --restart=unless-stopped \
@@ -327,7 +314,7 @@ docker run -d --restart=unless-stopped \
 #    then put those credentials in .env
 
 # 3. Sync tooling
-cd ~/homelab-monitoring/uptime-kuma
+cd uptime-kuma      # in a clone of homelab-automation
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -355,8 +342,6 @@ docker run --rm \
 ---
 
 ## 8. Known limitations of `kuma_sync.py`
-
-[#8-known-limitations](#8-known-limitations)
 
 Documented so they aren't rediscovered later.
 
@@ -396,34 +381,28 @@ Documented so they aren't rediscovered later.
 
 ## 9. Structural caveats
 
-[#9-structural-caveats](#9-structural-caveats)
-
-- **The monitoring host sits inside the network it monitors.** If the LAN, the
-  Mac, or Docker Desktop goes down, monitoring goes down silently with it. A
-  push heartbeat to an external service, or a second Kuma instance on the
-  off-site VPS, would close that gap.
-- **macOS sleep stops monitoring.** Confirm the host never sleeps:
+- **The monitoring host sits inside the network it monitors.** If the LAN,
+  `swearengen` or `ellsworth` goes down, Kuma goes down with it. The dead-man's
+  switch below reports that from outside the house.
+- **On the original Mac: macOS sleep stops monitoring.** Confirm the host never sleeps:
 
   ```bash
   pmset -g
   sudo pmset -a sleep 0 disablesleep 1
   ```
 
-- **Docker Desktop must auto-start on login** for `--restart=unless-stopped` to
+- **On the original Mac: Docker Desktop must auto-start on login** for `--restart=unless-stopped` to
   survive a reboot.
-- **Kuma is served over plain HTTP**, no TLS. Acceptable on a flat trusted LAN;
-  revisit alongside the planned VLAN segmentation.
-- **No dead-man's switch.** ntfy alerts when a *monitored service* fails, but nothing
-  alerts when *Kuma itself* stops — a sleeping Mac, a dead Docker daemon, or a dropped
-  uplink all produce silence identical to everything being healthy. A free
-  healthchecks.io check pinged from cron on the monitoring host closes this: it alerts
-  when the pings stop arriving.
+- **Kuma is served over plain HTTP**, no TLS. The firewall on `ellsworth` only
+  admits named hosts to port 3001.
+- **Dead-man's switch (closed since the first build).** ntfy alerts when a *monitored
+  service* fails, but not when *Kuma itself* stops. A cron job on the ODROID-XU4 now
+  pings healthchecks.io every 5 minutes, only if Kuma's page loads. When the pings
+  stop, healthchecks.io sends the alert.
 
 ---
 
 ## 10. Troubleshooting
-
-[#10-troubleshooting](#10-troubleshooting)
 
 | Symptom | Check |
 | --- | --- |
@@ -479,20 +458,18 @@ password prompt on startup is a good sign: the privileged helper is reinstalling
 vmnet components that were missing.
 
 Note the inverted failure mode. §9 (structural caveats) warns that a dead monitoring host fails silently;
-here it stayed up and cried wolf instead. Both argue for the dead-man's switch.
+here it stayed up and cried wolf instead.
 
 ---
 
 ## Quick reference
 
-[#quick-reference](#quick-reference)
-
 | Item | Value |
 | --- | --- |
-| Monitoring host | `abas-M4` — 10.x.x.235, macOS + Docker Desktop |
+| Monitoring host | `ellsworth` — 10.79.20.111, Docker on Fedora |
 | Container | `uptime-kuma`, `louislam/uptime-kuma:2`, port 3001 |
-| Repo path | `~/homelab-monitoring/uptime-kuma` |
-| Source of truth | `inventory.yaml` (12 monitors) |
+| Install path | `/opt/uptime-kuma` |
+| Source of truth | `inventory.yaml` |
 | Reconciler | `kuma_sync.py`, `--dry-run` supported |
 | Monitor types | `ping`, `http`, `json-query` |
 | Secrets | `.env`, referenced as `${VAR}` in the inventory |

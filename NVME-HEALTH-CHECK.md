@@ -1,7 +1,7 @@
 # NVMe Health Check
 
-Quick SMART health report for the 2TB NVMe (OS + VM storage) drive on each
-Proxmox host — `swearengen`, `wu`, and the remote Proxmox host. Uses
+Quick SMART health report for the NVMe drives (OS + VM storage) in the
+Proxmox hosts, including the one at the remote site. Uses
 `smartctl` from `smartmontools` to pull real drive telemetry instead of
 guessing from `dmesg`.
 

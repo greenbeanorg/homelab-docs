@@ -5,6 +5,10 @@
 **Control node:** dority (Terraform, `bpg/proxmox` provider)
 **Outcome:** Working end-to-end LXC provisioning pipeline from dority → swearengen API, with a correctly scoped, least-privilege `terraform@pve` token.
 
+> **About the name `dority`:** in this document it is a Debian VM that was the control
+> host at the time. It was retired on 2026-12-19, and the name now belongs to a Proxmox
+> host.
+
 ---
 
 ## 1. Goal

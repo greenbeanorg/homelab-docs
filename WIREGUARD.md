@@ -26,8 +26,6 @@ phones and laptops.
 
 ## 1. Design
 
-[#1-design](#1-design)
-
 ```
                      ┌─────────────────────────┐
                      │  kk1 (Oracle Cloud)     │
@@ -80,8 +78,6 @@ route competes with the tunnel routes.
 
 ## 2. Authentication model
 
-[#2-authentication-model](#2-authentication-model)
-
 WireGuard has no user authentication. No certificates, no PKI, no passwords, no
 enrollment. Each peer holds a Curve25519 keypair, and a peer is authorized **iff**
 its public key appears in the other side's configuration. Packets from unknown keys
@@ -110,8 +106,6 @@ Headscale on the hub — same data plane, adding enrollment, rotation, and ACLs.
 ---
 
 ## 3. Hub — `kk1`
-
-[#3-hub--kk1](#3-hub--kk1)
 
 ### 3.1 Cloud-side prerequisites
 
@@ -200,8 +194,6 @@ persistence package is needed.
 
 ## 4. Home spoke — OPNsense
 
-[#4-home-spoke--opnsense](#4-home-spoke--opnsense)
-
 WireGuard is in-kernel and built into OPNsense 26.7. No plugin installation.
 
 **VPN → WireGuard → Peers**
@@ -258,8 +250,6 @@ addresses rather than the router's.
 
 ## 5. Remote spoke — `zombie`
 
-[#5-remote-spoke--zombie](#5-remote-spoke--zombie)
-
 A minimal Debian 13 VM on the remote Proxmox host, bridged onto that LAN with a
 static address.
 
@@ -310,8 +300,6 @@ on the remote router pointing `10.99.x.0/24` and `10.x.x.0/24` at `zombie`.
 
 ## 6. Roaming clients
 
-[#6-roaming-clients](#6-roaming-clients)
-
 The official WireGuard app on iOS and Android. Configs are generated on the hub and
 transferred as QR codes, so no key material passes through a messaging app:
 
@@ -361,8 +349,6 @@ broadcasting an SSID, backhauling over hotel wifi, ethernet, or a tethered phone
 ---
 
 ## 7. Verification
-
-[#7-verification](#7-verification)
 
 Bring-up order is hub, then spokes, then clients.
 
@@ -417,8 +403,6 @@ a hairpin.
 ---
 
 ## 8. Diagnostic signatures
-
-[#8-diagnostic-signatures](#8-diagnostic-signatures)
 
 Three failure modes encountered during this build, recorded because the symptoms
 pointed somewhere other than the cause.
@@ -492,8 +476,6 @@ and roaming clients — and requires no maintenance when a subnet is added.
 
 ## 9. Known limitations
 
-[#9-known-limitations](#9-known-limitations)
-
 - **The hub is a single point of failure.** Every path between sites runs through
   one free-tier instance. Losing it takes down the entire overlay, including
   spoke-to-spoke traffic that has no logical need for it. A second hub with a
@@ -518,8 +500,6 @@ and roaming clients — and requires no maintenance when a subnet is added.
 ---
 
 ## 10. Rebuild from nothing
-
-[#10-rebuild-from-nothing](#10-rebuild-from-nothing)
 
 1. Provision the cloud instance; reserve its public IP; open UDP `51820` in the
    Security List. Verify no address overlap with either LAN.

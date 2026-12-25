@@ -30,12 +30,12 @@ service leaves.
 
 | ID  | Name     | Subnet          | Gateway      | Contents                          |
 |-----|----------|-----------------|--------------|-----------------------------------|
-| 10  | MGMT     | (still flat)    | 10.x.x.N     | OPNsense, both Pi-holes, switches, AP, Proxmox hosts |
-| 20  | SERVERS  | 10.x.x.N/24   | 10.x.x.N   | truenas, farnum, ellsworth, nuttal, hickok, dority |
-| 30  | CLIENTS  | 10.x.x.N/24   | 10.x.x.N   | desktop, Mac mini, printer, Roku, household wifi |
-| 40  | IOT      | 10.x.x.N/24   | 10.x.x.N   | Yolink hub                        |
-| 50  | GUEST    | 10.x.x.N/24   | 10.x.x.N   | guest wifi (not yet deployed)     |
-| 60  | LAB      | 10.x.x.N/24   | 10.x.x.N   | sol                               |
+| 10  | MGMT     | 10.79.10.0/24   | 10.79.10.1   | OPNsense, both Pi-holes, ns1 and ns2, switches, AP, Proxmox hosts |
+| 20  | SERVERS  | 10.79.20.0/24   | 10.79.20.1   | truenas, farnum, ellsworth, nuttal, merrick, adams |
+| 30  | CLIENTS  | 10.79.30.0/24   | 10.79.30.1   | desktop, Mac mini, printer, Roku, household wifi |
+| 40  | IOT      | 10.79.40.0/24   | 10.79.40.1   | Yolink hub                        |
+| 50  | GUEST    | 10.79.50.0/24   | 10.79.50.1   | guest wifi (not yet deployed)     |
+| 60  | LAB      | 10.79.60.0/24   | 10.79.60.1   | lab VMs                           |
 | 999 | WAN      | —               | —            | **abandoned** — see WAN section   |
 
 Host numbering within each /24:

@@ -72,10 +72,14 @@ qm start 103
 | prometheus | `prom/prometheus` | 9090 | Scrape, store (30 d retention), evaluate rules |
 | alertmanager | `prom/alertmanager` | 9093 | Group, inhibit, silence, route |
 | alertmanager-ntfy | `ghcr.io/alexbakker/alertmanager-ntfy` | internal only | Alertmanager webhook → ntfy |
-| grafana | `grafana/grafana-oss` | 3000 | Dashboards (provisioned from files) |
+| grafana | `grafana/grafana` | 3000 | Dashboards (provisioned from files) |
 | blackbox | `prom/blackbox-exporter` | 9115 | HTTP / ICMP / DNS probes |
 | pve-exporter | `prompve/prometheus-pve-exporter` | 9221 | Proxmox API → metrics |
 | nut-exporter | `ghcr.io/druggeri/nut_exporter` | 9199 | UPS metrics from NUT on `pi2b` |
+
+Every image is pinned by version and digest, and CI fails if one isn't. Pinning turned up
+a stuck image: Grafana no longer updates `grafana/grafana-oss`, so `:latest` there had
+stayed at 13.0.2 since June. The stack now runs 13.4.1 from `grafana/grafana`.
 
 ### Secrets (gitignored, created per host)
 
@@ -192,6 +196,7 @@ voltages. Without it the runtime panel shows *No data* even though `upsc` report
 | Job | Module | Targets |
 |---|---|---|
 | `blackbox_http` | `http_2xx` | `https://tasks.greenbean.org` (public, cert expiry), Plex `/identity`, Home Assistant, Uptime Kuma |
+| `blackbox_http_wiki` | `xwiki_login` | The wiki's login page on `cochran`. Passes on 200 or 401, only if the login form is in the page |
 | `blackbox_http_selfsigned` | `http_2xx_insecure` | Skep UI/API on smith, langrishe, star, blazanov `:8443` (labelled `role: skep`, not paged — §6.2) |
 | `blackbox_icmp` | `icmp` | CRS310, EAP610, SG108E, nuttal (things without an exporter) |
 | `blackbox_dns` | `dns_local` | Both Pi-holes, querying `swearengen.greenbean.org` and checking the answer is `10.79.10.5` |
@@ -200,6 +205,8 @@ voltages. Without it the runtime panel shows *No data* even though `upsc` report
 - Blackbox runs as `nobody`; the compose file sets `net.ipv4.ping_group_range` so ICMP works
   unprivileged instead of running the container as root.
 - The DNS probe validates the *answer*, not just that port 53 replies — it proves local records resolve.
+- The app behind `tasks.greenbean.org` has been offline since 2026-12-14, so its alert is
+  silenced for now.
 - `tasks.greenbean.org` resolves to `kk1`'s public address, so the public probe tests the whole
   chain (DNS → kk1 → WireGuard → k3s ingress). A commented-out `blackbox_http_tasks_internal`
   job hits the ingress directly with the right `Host`/SNI so a failure can be split into
