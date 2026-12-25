@@ -95,6 +95,7 @@ how to rebuild it.
 | --- | --- |
 | [PLEX-LXC-GPU-MIGRATION](PLEX-LXC-GPU-MIGRATION.md) | Moving Plex from a VM to a container with GPU transcoding |
 | [NETBOX](NETBOX.md) | A record of addresses, hardware, guests and cables, compared with the live network every day |
+| [XWIKI-RHEL10](XWIKI-RHEL10.md) | The internal wiki on RHEL 10: Tomcat, PostgreSQL and nginx with SELinux enforcing, and a tested restore |
 | [CPU-GOVERNOR-POWERSAVE](CPU-GOVERNOR-POWERSAVE.md) | Keeping the CPU governor on `powersave` across the Proxmox hosts |
 
 ---
