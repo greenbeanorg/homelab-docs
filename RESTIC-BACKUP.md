@@ -6,8 +6,9 @@ rather than the public internet.
 
 - **Source host:** `truenas` (TrueNAS SCALE VM, VMID 1000)
 - **Repo host:** `kk1` (Oracle Cloud, WireGuard hub, overlay `10.99.0.1`)
-- **Status:** live — backup and check both scheduled and running
-- **Date:** September 2026
+- **Status:** live — backup and check both scheduled, with phone alerts
+- **Restore tested:** 2026-12-10, one 59 MB folder, identical to the source (§6)
+- **Date:** built September 2026; alerts and restore test added December 2026
 
 ---
 
@@ -35,7 +36,7 @@ scratch, scoped narrowly, and moved to run directly from TrueNAS:
 - **Scope was narrowed on purpose.** The old script backed up five
   different hosts' configs; this one backs up a single TrueNAS dataset
   (`/mnt/tank/storage/important`). Proxmox/OPNsense/Home Assistant config
-  export is a separate, not-yet-rebuilt piece of work (see Honest caveats).
+  export was left as separate work (see Honest caveats for where it stands).
 
 ---
 
@@ -63,6 +64,10 @@ All under `/mnt/tank/storage/aba/scripts/` on TrueNAS — deliberately kept on
 the pool, not in `/etc` or `/root`, since TrueNAS SCALE manages its own OS via
 boot environments and anything dropped outside the pool is not guaranteed to
 survive an upgrade. Same reasoning applies to scheduling (§5).
+
+Since 2026-12-11 both scripts also source `restic_metrics.sh`, which logs each
+run and records its result for Prometheus (§7). The listings below leave that
+out; the backup, prune and check commands didn't change.
 
 ### 3.1 `restic.env`
 
@@ -193,29 +198,88 @@ Scheduled through **TrueNAS's own Cron Job UI**, not a hand-edited
 `crontab -e` — the same boot-environment survival reasoning as §3.
 `restic_backup.sh` runs on the primary (daily) schedule; `restic_check.sh`
 runs separately and less frequently (weekly) and offset from the backup time
-so the two don't overlap and fight over the repo lock. Both jobs are live as
-of this writing.
+so the two don't overlap and fight over the repo lock.
+
+| Job | Schedule |
+| --- | --- |
+| `restic_backup.sh` | Daily, 00:00 |
+| `restic_check.sh` | Sunday, 03:00 |
+
+---
+
+## 6. Restoring
+
+`restic check --read-data` proves the repo is readable. It doesn't prove the
+files come back, so that was tested separately.
+
+**Test, 2026-12-10.** One folder was restored next to the live data and compared
+with the original. Run on TrueNAS as `aba`, without `sudo`:
+
+```bash
+F=/mnt/tank/storage/important/Hohenwald
+( source /mnt/tank/storage/aba/scripts/restic.env
+  restic restore latest --no-lock --target /mnt/tank/storage/aba/restore-test --include "$F" )
+diff -r "$F" "/mnt/tank/storage/aba/restore-test$F" && echo "RESTORE TEST PASSED: identical"
+rm -r /mnt/tank/storage/aba/restore-test
+```
+
+| | Result |
+| --- | --- |
+| Snapshot | `d125ad49` |
+| Restored | 58.684 MiB in 2 s |
+| `diff -r` against the source | Identical |
+
+- **Restore to a separate folder, never over the live data.** `--target` does
+  that, and restic recreates the full path underneath it.
+- **Use a folder that hasn't changed since the snapshot,** or `diff` reports
+  real edits as failures.
+- **`du` can mislead.** The copy showed 16M against 59M for the source, because
+  ZFS compressed it. `du --apparent-size` compares the real sizes.
+
+**What this doesn't prove:** how long a full restore takes. That would be more
+than 100 GB coming back over the internet, and it hasn't been tried.
+
+---
+
+## 7. Alerts
+
+On 2026-12-03 a backup failed because kk1's disk was full, and nothing said so
+([RESTIC-KK1-DISK-FULL-2026-12.md](RESTIC-KK1-DISK-FULL-2026-12.md)). The jobs
+now report to Prometheus, and these alerts reach a phone:
+
+| Alert | Fires when |
+| --- | --- |
+| `ResticJobFailed` | The last backup or check failed |
+| `ResticBackupStale` | No good backup for 26 hours |
+| `ResticCheckStale` | No good check for 8 days |
+| `ResticPruneFailed` | Old snapshots couldn't be pruned |
+| `ResticBackupMetricsMissing`, `ResticCheckMetricsMissing` | A job stopped reporting |
+
+The two "stale" alerts matter most, because they also catch a job that never ran.
+
+**Tested** by running the real backup script with a fake `restic` that fails.
+`ResticJobFailed` reached the phone in about 2 minutes, and `ResticBackupStale`
+followed. The setup is in [MONITORING.md](MONITORING.md), section 4.5.
 
 ---
 
 ## Honest caveats
 
-- **Proxmox/OPNsense/Home Assistant config export** (the original purpose of
-  the swearengen script) is **not yet rebuilt** — this runbook only covers
-  the TrueNAS bulk-data path. Judged low-effort to redo when picked back up,
-  so not currently a priority.
+- **Config backups are only partly rebuilt.** The wiki server, the office UPS
+  server and NetBox have nightly jobs that copy their data into `important`, and
+  Home Assistant writes its own backups there. The OPNsense config was copied by
+  hand on 2026-12-24. There is no scheduled OPNsense or Proxmox export yet.
+- **`important/homeassistant` is its own ZFS dataset.** It still has to be
+  confirmed in a restic snapshot.
+- **The restore test is manual** and has been run once. A monthly run with its
+  own alert would be better.
+- **An empty backup would look like a success.** If the source path were wrong or
+  everything were excluded, no alert would fire.
 - **A pre-existing rootfs-style mirror of `swearengen`** (`/etc`, `/root`,
   live-patch state, SSL cert bundles) was found living inside
   `important/backup/swearengen/` — origin and freshness unconfirmed as of
   this writing; may be a stale leftover from an earlier, unrelated backup
   approach. Not investigated yet; flagged here so it isn't lost track of.
-- **Cron output/alerting is not wired into the existing monitoring stack.**
-  This gap let a failed backup and a full kk1 disk go unnoticed in
-  December 2026 (see `RESTIC-KK1-DISK-FULL-2026-12.md`).
-  TrueNAS cron jobs email output by default; whether that lands anywhere
-  useful depends on whether system email is configured. No ntfy/Uptime Kuma
-  hook exists yet for backup success/failure — the script's `log()`/`exit 1`
-  pattern is ready for that, but the wiring itself is a later task.
 - Retention values (`7/4/6`) are a starting guess, not derived from any
   actual RPO requirement — revisit once real usage patterns on `important`
   are observed over a few months.
@@ -238,4 +302,6 @@ of this writing.
 | First backup      | 122.115 GiB scanned, 92.757 GiB stored, 6h11m         |
 | Incremental       | ~16s for a typical daily delta                        |
 | Integrity check   | `restic check --read-data` passed, 0 errors           |
-| Open items        | swearengen rootfs origin unconfirmed; PVE/OPNsense/HA export not rebuilt; no alerting hook yet |
+| Restore test      | 58.684 MiB, identical to the source (2026-12-10, §6)  |
+| Alerts            | Failed, stale, missing or prune failure → phone (§7)  |
+| Open items        | Scheduled restore test; full-restore time; OPNsense and Proxmox export; confirm `important/homeassistant`; swearengen rootfs origin |
