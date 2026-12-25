@@ -21,7 +21,7 @@ Config lives in [`greenbeanorg/homelab-automation`](https://github.com/greenbean
 ```
                           ┌──────────────────────── adams (10.79.20.112, VLAN 20) ───────────────────────┐
  node_exporter :9100 ───► │ Prometheus :9090 ──rules──► Alertmanager :9093 ──► alertmanager-ntfy ──► ntfy.sh ──► phone
- (21 hosts)               │      ▲   ▲   ▲                    │                                            │
+ (22 hosts)               │      ▲   ▲   ▲                    │                                            │
  PVE API :8006 ─pve-exp──►│      │   │   │                    └── Watchdog ──► healthchecks.io ──► phone   │
  NUT (3 UPSes) ─nut-exp──►│      │   │   └── blackbox :9115 (HTTP / ICMP / DNS probes)                    │
                           │      └── Grafana :3000 (provisioned "Homelab Overview")                        │
@@ -104,7 +104,7 @@ docker compose up -d
 
 ## 4. What is scraped
 
-### 4.1 node_exporter — 21 hosts
+### 4.1 node_exporter — 22 hosts
 
 Targets are in `prometheus/targets/node.yml` (file service discovery — changes apply without a
 reload). Each target sets `instance` to the hostname so dashboards and alerts read cleanly.
@@ -125,6 +125,7 @@ A pre-commit check runs `--check` and blocks a commit where the two disagree.
 |---|---|---|---|
 | swearengen, wu, dority, garrett | 10.79.10.5 / .10 / .20 / .25 | Proxmox (Debian) amd64 | Ansible, pinned upstream release |
 | merrick, farnum, ellsworth | 10.79.20.80 / .110 / .111 | Debian, Debian, Fedora | Ansible |
+| cochran | 10.79.20.113 | RHEL 10 | Ansible |
 | adams | 10.79.20.112 | Debian | `apt install prometheus-node-exporter` |
 | ns1, ns2 | 10.79.10.53 / .54 | Debian 13 LXC | Ansible |
 | pi2b | 10.79.20.101 | Raspberry Pi OS armv7 | Ansible |
