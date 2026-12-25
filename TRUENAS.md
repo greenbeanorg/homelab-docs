@@ -126,7 +126,7 @@ installed.
 | SCSI controller | VirtIO SCSI single | |
 | Boot disk | **64 GB**, SCSI, on `local-lvm` (NVMe) | OS disk — never on the array |
 | CPU | type **host**, 4 cores | Full instruction set for ZFS |
-| Memory | **16 GB, ballooning OFF** (`balloon=0`) | ZFS ARC and ballooning conflict |
+| Memory | **16 GB at build, 8 GB as of December 2026; ballooning OFF** (`balloon=0`) | ZFS ARC and ballooning conflict |
 | Network | VirtIO (paravirtualized), `vmbr0` | |
 | PCI device | `hostpci0: 0000:00:17,pcie=1` | The passed-through SATA controller |
 

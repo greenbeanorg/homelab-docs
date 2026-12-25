@@ -259,6 +259,10 @@ VM was simply too small. It now has 6 GB. Right after the restart 4.0 GB was
 available, but Java had only just started. At its earlier size that would be a
 little over 2 GB.
 
+Prometheus had recorded the shortage, but no rule was watching for it, so it was
+found by hand. Low memory now alerts on every Linux host
+([MONITORING.md](MONITORING.md), section 6.1).
+
 **Pages didn't save.** The editor showed "Failed to join the realtime
 collaboration", and an edited page turned out never to have been stored. XWiki's
 editor uses a WebSocket, and the first nginx config didn't pass the upgrade
@@ -330,8 +334,6 @@ ssh aba@10.79.20.20 "cat $B/cochran-files-$D.tar" | ssh $W 'sudo tar -C / -df -'
 - **The document count matched, not every row.** The restore test compared totals.
 - **The download check is weak.** The SHA-1 file came from the same server as the
   download, so it catches corruption, not tampering.
-- **Low memory doesn't alert.** Prometheus had recorded the shortage in section 7, but
-  no rule was watching for it. It was found by hand.
 - **No swap.** A memory spike has only the spare RAM to absorb it.
 - **One VM, one host.** If `garrett` is down, so is the wiki.
 - **XWiki updates are manual,** and one hasn't been done yet.

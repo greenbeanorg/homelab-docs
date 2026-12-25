@@ -358,6 +358,8 @@ nc -zv -w3 10.79.10.5 22                                     # from adams: must 
 | HardDriveHot | hottest hard drive > 50 °C | 30m | warning |
 | NVMeHot | > 75 °C | 10m | warning |
 | ZfsPoolNotOnline | `node_zfs_zpool_state{state="online"} == 0` | 1m | critical |
+| MemoryLow | available + reclaimable ZFS cache < 10 % of RAM, capped at 1 GiB | 30m | warning |
+| ProcessKilledForMemory | `increase(node_vmstat_oom_kill[15m]) > 0` | — | warning |
 | Watchdog | `vector(1)` — always firing | — | none |
 
 The restic alerts are **age-based**: they fire whether a job failed, hung, or never started.
@@ -369,6 +371,20 @@ absence; degraded pool):
 ```bash
 docker compose exec prometheus promtool test rules /etc/prometheus/tests/backups_test.yml
 ```
+
+**Memory rules (added 2026-12-25).** Both came from problems nobody had noticed: the wiki
+server ran for at least 22 hours with about 200 MB available, and on 2026-12-20 the kernel on
+TrueNAS killed a disk-monitoring tool left open in a terminal, which had grown to 2.6 GB.
+
+- **`MemoryLow`** adds the ZFS cache (ARC), down to its minimum size, to `MemAvailable`. Linux
+  leaves the cache out although ZFS gives it back, so a healthy NAS would look short.
+- **The 1 GiB cap** keeps big hosts quiet: 10 % of 48 GB is plenty.
+- **`ProcessKilledForMemory`** catches spikes too quick for a 30-minute rule. It also counts a
+  container that hit its own limit, when the host may be fine.
+- **Not covered:** `opnsense` and `utter`. The BSDs don't report `MemAvailable`.
+
+Tested in `prometheus/tests/memory_test.yml`, including the wiki's real figures before and
+after its fix.
 
 **Disk rule guards.** All three disk rules skip Skep guest datasets — any mountpoint
 `…/skep/<kind>/<uuid>` (jails, templates, VMs), which Skep creates, destroys and quota-limits;
