@@ -69,6 +69,7 @@ how to rebuild it.
 | Runbook | What it covers |
 | --- | --- |
 | [VM-OR-HYPERVISOR-2026-12](VM-OR-HYPERVISOR-2026-12.md) | A slow VM on a healthy-looking host: finding CPU contention and a forgotten disk limit (lab) |
+| [SWITCH-LINK-FAULTS-2026-11](SWITCH-LINK-FAULTS-2026-11.md) | **Resolved.** One in five frames from the internet arriving corrupt, traced to a single switch port |
 | [SWEARENGEN-VMBR0-INTRA-BRIDGE-FORWARDING-BUG-2026-09](SWEARENGEN-VMBR0-INTRA-BRIDGE-FORWARDING-BUG-2026-09.md) | **Resolved, and a correction.** A "bridge bug" that was really a guest with a /32 prefix |
 | [SWEARENGEN-USB-CONTROLLER-HANG-2026-09](SWEARENGEN-USB-CONTROLLER-HANG-2026-09.md) | **Resolved.** A full hypervisor hang traced to a USB controller shared with the UPS |
 | [PVE-HARDWARE-WATCHDOG](PVE-HARDWARE-WATCHDOG.md) | Moving hosts to a hardware watchdog after a silent lockup. Done on two hosts; `wu` is next |
